@@ -642,6 +642,12 @@ static void decode_frame(int ifi, uint32_t id, int eff, const uint8_t *d, int le
      a D-N-R shift, reversing and P). GEAR = that raw code (2D: 0x1AD's raw code); N Sound's prnd: 0 D, 1 P, 2 R, 3 N. */
   case 0x036: NEED(fam == 2); if (eff || len < 5) return; v = B(4);
     if (v == 0 || (v >= 5 && v <= 7)){ put(GEAR, v, "3DH:036"); F.prnd = v == 0 ? 1 : v == 5 ? 0 : v == 6 ? 3 : 2; F.ok_prnd = 1; }
+    /* B5 = accelerator pedal 0..254 (IONIQ 5 drive 20261218, beckershoff e6e94ba): 0 coasting/regen, up to 254,
+       leads drive power ~0.2 s. Fast feed in the Inster raw scale (0x200 B4, ~120 = full) for N Sound. */
+    if (len >= 6){ F.ap = (int)(B(5) * 120 / 254); F.ok_ap = 1; }
+    return;
+  case 0x066: NEED(fam == 2); if (len >= 4){ F.brk = (B(3) >> 5) & 1; F.ok_brk = 1; }  /* 3D-High brake: B3 bit5 = pedal
+       pressed (0x20/0x00), on change, explicit release frame (drive 20261218: 95 % of hard decelerations, 2 % coasting) */
     return;
   /* cheesedasher (Ioniq 5 AU, fw 240710; checked on his 2026-12-19 drive recording): 0x0A2 = the four wheel speeds, 16-bit
      little endian x0.03125 km/h (FL FR RL RR, the WHL_SPD11 layout), on change: ~20 Hz while the car moves, one all-zero
