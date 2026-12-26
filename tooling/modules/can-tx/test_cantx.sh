@@ -621,6 +621,26 @@ rc=$(NDG_CANALL=$T/stale_all.json NDG_CANJSON=$T/stale_can.json NDG_PTREQ=$PT "$
 for bad in "4 15 15 t" "3 0 15 t" "3 61 15 t" "3 15 0 t" "3 15 301 t" "3 15"; do echo "$bad" > "$PT"
   rc=$(pt moving "$S" --dry-run precond-timer x > "$T/pt4" 2>&1; echo $?); [ "$rc" = 8 ] && ! grep -q DRYRUN "$T/pt4" || { ko "bad request '$bad' rc=$rc"; continue; }; done
 ok "bad requests (connector 4, 0 / 61 min, 0 / 301 km, missing token) -> rc 8, nothing sent"
+echo "== precond-timer SCOURGE sequence (PRECOND_SEQ=1; E-GMP 0x0C7 bursts + 0x4ED 16 km / 20 min at 5 Hz) =="
+mk sc0   "j['CARFAM']='3DH'; j['CARCODE']='NE'; j['PCST']=0; j['PCST_OK']=1; j['BT_MIN']=8; j['BT_MIN_OK']=1; j['SOC']=60; j['SOC_OK']=1; j['GEAR']=0; j['GEAR_OK']=1"
+mk sc1   "j['CARFAM']='3DH'; j['CARCODE']='NE'; j['PCST']=1; j['PCST_OK']=1; j['BT_MIN']=8; j['BT_MIN_OK']=1; j['SOC']=60; j['SOC_OK']=1; j['GEAR']=0; j['GEAR_OK']=1"
+mk scwarm "j['CARFAM']='3DH'; j['CARCODE']='NE'; j['PCST']=1; j['PCST_OK']=1; j['BT_MIN']=30; j['BT_MIN_OK']=1; j['SOC']=60; j['SOC_OK']=1; j['GEAR']=0; j['GEAR_OK']=1"
+mk sclow "j['CARFAM']='3DH'; j['CARCODE']='NE'; j['PCST']=1; j['PCST_OK']=1; j['BT_MIN']=8; j['BT_MIN_OK']=1; j['SOC']=15; j['SOC_OK']=1; j['GEAR']=0; j['GEAR_OK']=1"
+( for i in $(seq 1 18); do touch "$T/sc0_all.json" "$T/sc0_can.json"; sleep 1; done ) & TPS0=$!
+echo "3 15 15 tokS0 1" > "$PT"; rc=$(NDG_PTSECS=14 pt sc0 "$S" --dry-run precond-timer x > "$T/ptS0" 2>&1; echo $?); kill $TPS0 2>/dev/null; wait $TPS0 2>/dev/null
+[ "$(grep -c 'ay=\[00 C7 08 00 00 00 F0 07 00 00 00\]' "$T/ptS0")" = 3 ] && [ "$(grep -c 'ay=\[00 C7 08 00 00 00 40 03 00 00 00\]' "$T/ptS0")" = 3 ] \
+  && [ "$(grep -c 'ay=\[00 C7 08 00 00 00 E0 07 00 00 00\]' "$T/ptS0")" = 9 ] && [ "$(grep -c 'ay=\[00 C7 08 00 00 00 00 00 00 00 00\]' "$T/ptS0")" = 3 ] \
+  && [ "$(grep -c 'ay=\[04 ED 08 00 00 00 00 00 10 A0 00\]' "$T/ptS0")" -ge 10 ] && [ "$rc" = 0 ] \
+  && ok "SCOURGE (PCST=0): mode-enable F0 07 x3, start 40 03 x3 + E0 07 x3, 0x4ED 10 A0 00 at 5 Hz, stop 00 00 x3 + E0 07 x3" \
+  || ko "sc0 rc=$rc frames: $(grep -o 'ay=\[[^]]*\]' "$T/ptS0" | sort | uniq -c | tr '\n' ' ')"
+( for i in $(seq 1 12); do touch "$T/sc1_all.json" "$T/sc1_can.json"; sleep 1; done ) & TPS1=$!
+echo "3 15 15 tokS1 1" > "$PT"; rc=$(NDG_PTSECS=8 pt sc1 "$S" --dry-run precond-timer x > "$T/ptS1" 2>&1; echo $?); kill $TPS1 2>/dev/null; wait $TPS1 2>/dev/null
+[ "$(grep -c 'F0 07 00 00 00' "$T/ptS1")" = 0 ] && [ "$(grep -c 'ay=\[00 C7 08 00 00 00 40 03 00 00 00\]' "$T/ptS1")" = 3 ] && [ "$rc" = 0 ] \
+  && ok "SCOURGE (PCST=1 armed): no mode-enable burst, start burst directly" || ko "sc1 rc=$rc $(grep -o 'ay=\[[^]]*\]' "$T/ptS1" | sort | uniq -c | tr '\n' ' ')"
+echo "3 15 15 tokS2 1" > "$PT"; rc=$(NDG_PTSECS=4 pt scwarm "$S" --dry-run precond-timer x > "$T/ptS2" 2>&1; echo $?)
+[ "$rc" = 4 ] && ! grep -q DRYRUN "$T/ptS2" && grep -q 'already warm' "$T/ptS2" && ok "SCOURGE: min cell temp 30 C (battery already warm) -> refused, nothing sent (rc 4)" || ko "scwarm rc=$rc $(cat "$T/ptS2")"
+echo "3 15 15 tokS3 1" > "$PT"; rc=$(NDG_PTSECS=4 pt sclow "$S" --dry-run precond-timer x > "$T/ptS3" 2>&1; echo $?)
+[ "$rc" = 4 ] && ! grep -q DRYRUN "$T/ptS3" && grep -q 'SoC 15%' "$T/ptS3" && ok "SCOURGE: SoC 15 % -> refused, nothing sent (rc 4)" || ko "sclow rc=$rc $(cat "$T/ptS3")"
 echo "== precond module scripts (45 start / re-target, 46 stop) with a --dry-run sender =="
 if ls /tmp/.ndg_ptimer* /tmp/.ndg_tap/aa/PRECOND_* >/dev/null 2>&1; then ko "host /tmp already has .ndg_ptimer*/.ndg_tap files - skipped"; else
   PU=$T/pcusb; mkdir -p $PU/modules/precond $PU/bin $T/pcstg; cp "$HERE"/../precond/*.sh $PU/modules/precond/; cp "$BIN/CANService" $PU/bin/
