@@ -169,12 +169,13 @@ Item {
     property real rw: pg.width - rx - 4
     NdgCard {
         x: pg.rx; y: 52; width: pg.rw; height: 250; title: "Plan"; note: "used at the next Start, or tap Update plan"
-        help: "Arrive in = how long the countdown runs (the car typically starts heating about a minute after it arms). Distance = the km reported to the car at the start, scaled down with the time; Auto = the same number as the minutes (e.g. 15 km in 15 min). Charger = the connector class the factory navigation would report; ultra-fast gives the most warming."
+        help: "Arrive in = how long the countdown runs (the car typically starts heating about a minute after it arms). Distance = the km reported to the car at the start, scaled down with the time; Auto = the same number as the minutes (e.g. 15 km in 15 min). Charger = the connector class the factory navigation would report; ultra-fast gives the most warming. Arm first = 3D-High: 'Car setting' (default) respects the car's own battery-conditioning EV setting (it must be on); 'Force' sends the mode-enable burst first, which arms the car even when that setting is off."
         Column { x: 0; y: 0; spacing: 8; width: parent.width
             Repeater {
                 model: [ { k: "PRECOND_MIN", t: "Arrive in", d: 15, o: [ { v: 5, t: "5 min" }, { v: 10, t: "10 min" }, { v: 15, t: "15 min" }, { v: 20, t: "20 min" }, { v: 30, t: "30 min" } ] },
                          { k: "PRECOND_KM", t: "Distance", d: 0, o: [ { v: 0, t: "Auto" }, { v: 5, t: "5 km" }, { v: 10, t: "10 km" }, { v: 20, t: "20 km" }, { v: 30, t: "30 km" }, { v: 50, t: "50 km" } ] },
-                         { k: "PRECOND_CONN", t: "Charger", d: 3, o: [ { v: 1, t: "AC" }, { v: 2, t: "DC" }, { v: 3, t: "Ultra-fast" } ] } ]
+                         { k: "PRECOND_CONN", t: "Charger", d: 3, o: [ { v: 1, t: "AC" }, { v: 2, t: "DC" }, { v: 3, t: "Ultra-fast" } ] },
+                         { k: "PRECOND_ARM", t: "Arm first", d: 0, o: [ { v: 0, t: "Car setting" }, { v: 1, t: "Force" } ] } ]
                 Item { width: parent.width; height: 48
                     property var row: modelData
                     Text { y: 12; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: row.t }

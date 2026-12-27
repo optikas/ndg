@@ -620,6 +620,13 @@ grep -q 'DRYRUN would send SetCANMicomRecv ay=\[00 C7 08 FF 00 00 40 03 00 00 00
   && ok "3D-High car, no opt-ins -> preconditioning timer un-gated: 0x0C7 40 03 START + 0x4ED km/min, cancel 0x0C7 00 00" || ko "not2d 3dh rc=$rc $(grep -E 'DRYRUN|REFUSED' "$T/pt2" | head -5)"
 echo "3 15 15 tokK" > "$PT"; rc=$(pt kona2d "$S" --dry-run precond-timer x > "$T/pt2k" 2>&1; echo $?)
 [ "$rc" = 4 ] && ! grep -q DRYRUN "$T/pt2k" && grep -q 'not an Inster (CARCODE != AX)' "$T/pt2k" && ok "2D car that is not an Inster (Kona) -> preconditioning refused, nothing sent (rc 4)" || ko "kona2d pt rc=$rc $(cat "$T/pt2k")"
+# 3D-High + PRECOND_ARM=1: the mode-enable burst runs first when PCMODE is off/unknown; default 0 sends none
+printf 'PRECOND_ARM=1\n' > "$T/arm.conf"
+rc=$(NDG_SETTINGS=$T/arm.conf NDG_PTSECS=3 pt not2d "$S" --dry-run precond-timer x > "$T/pt2a" 2>&1; echo $?)
+grep -q 'conditioning mode off' "$T/pt2a" && [ "$(grep -c 'ay=\[00 C7 08 00 00 00 F0 07 00 00 00\]' "$T/pt2a")" = 3 ] && grep -q 'ay=\[00 C7 08 FF 00 00 40 03 00 00 00\]' "$T/pt2a" \
+  && ok "3D-High + PRECOND_ARM=1 (PCMODE off/unknown): mode-enable F0 07 x3 first, then the NDG 0x227" || ko "arm $(grep -c 'F0 07' "$T/pt2a") $(head -3 "$T/pt2a")"
+rc=$(NDG_PTSECS=3 pt not2d "$S" --dry-run precond-timer x > "$T/pt2b" 2>&1; echo $?)
+[ "$(grep -c 'F0 07' "$T/pt2b")" = 0 ] && ok "3D-High, PRECOND_ARM=0 (default): no mode-enable burst - the car's own setting rules" || ko "noarm $(grep -c 'F0 07' "$T/pt2b")"
 echo "3 15 15 tok3" > "$PT"; rc=$(NDG_SETTINGS=$T/3d.conf NDG_PTSECS=3 pt moving_i5 "$S" --dry-run precond-timer x > "$T/pt3d" 2>&1; echo $?)
 grep -q 'DRYRUN would send SetCANMicomRecv ay=\[00 C7 08 FF 00 00 40 03 00 00 00\]' "$T/pt3d" && grep -q 'ay=\[04 ED 08' "$T/pt3d" && grep -q 'ay=\[00 C7 08 FF 00 00 00 00 00 00 00\]' "$T/pt3d" \
   && ok "3D-High + both opt-ins: preconditioning = 0x0C7 40 03 (= AppNavi 3DH / Fidel10 START), 0x4ED km/min, cancel 0x0C7 00 00" || ko "3d precond rc=$rc $(grep -E 'DRYRUN|REFUSED' "$T/pt3d" | head -5)"
