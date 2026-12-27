@@ -46,6 +46,7 @@ Item {
             pg.nowS = Date.now() / 1000
             pg.readTo("/tmp/.ndg_ptimer.json", function(t) { var j = null; try { j = JSON.parse(t) } catch (e) { j = null } pg.tj = j ? j : ({}) })
             pg.readTo("/tmp/.ndg_ptimer_status", function(t) { pg.stLine = t.replace(/\s+$/, "") })
+            pg.readTo("/tmp/.ndg_ptimer.req", function(t) { var m = String(t).match(/^\S+ \S+ \S+ \S+ (\d+)/); pg.hubSeq = m ? Number(m[1]) : 0 })
         } }
 
     // ---- Google Maps (Android Auto) preconditioning: filled by the aa-cluster-tbt block below; empty without that module ----
@@ -101,6 +102,16 @@ Item {
     property int pMin: setting("PRECOND_MIN", 15)
     property int pKm: setting("PRECOND_KM", 0)
     property int pConn: setting("PRECOND_CONN", 3)
+    // sequence of the running timer: /tmp/.ndg_ptimer.req = "conn min km token seq" (0 = NDG 0x227/0x558, 1 = SCOURGE 0x0C7/0x4ED)
+    property int hubSeq: 0
+    // the two Start buttons: pick PRECOND_SEQ then start (the pick file's atime is what precond/start.sh reads via pc_pick)
+    function startSeq(v) {
+        var o = {}; for (var k in pg.set) o[k] = pg.set[k]; o.PRECOND_SEQ = v; pg.set = o; pg.hold("PRECOND_SEQ", v)
+        readTo("/tmp/.ndg_tap/aa/PRECOND_SEQ_" + v, function(t) {
+            if (t === "") { if (pg.hub) pg.hub.tapMsg = "choice file missing - re-plug the stick"; return }
+            if (pg.hub) { pg.hub.tap("core.settings-apply"); pg.hub.tap("precond.start") }
+        })
+    }
     function chip(on) { return on ? "#2E7D3E" : "#2B2D33" }
 
     Text { id: ttl; x: 0; y: 0; text: "Battery preconditioning"; color: "#F4F5F6"; font.family: "HKMC_FONT_B"; font.pixelSize: 34 }
@@ -130,15 +141,19 @@ Item {
                        text: pg.running ? pg.mmss(pg.leftS) : (pg.mapsOn && pg.mapsKm ? pg.mapsKm[2] + " min" : (pg.carOwn ? "on" : "--:--")) }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 18
                        text: pg.running ? ("of " + Math.round(pg.totS / 60) + " min") : (pg.mapsOn ? "to the charger (Maps)" : (pg.carOwn ? "by the car" : pg.pMin + " min planned")) } } }
-        Row { x: 0; y: 340; spacing: 12
-            Rectangle { width: 230; height: 52; radius: 26; color: goMa.pressed ? "#2E5E3A" : "#1F3626"; border.color: "#4CAF62"
-                Text { anchors.centerIn: parent; text: pg.running ? "Update plan" : "Start"; color: "#E6F4EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 22 }
-                MouseArea { id: goMa; anchors.fill: parent; onClicked: if (pg.hub) pg.hub.tap("precond.start") } }
+        Row { x: 0; y: 340; spacing: 8
+            Rectangle { width: 150; height: 52; radius: 26; color: goMa.pressed ? "#2E5E3A" : "#1F3626"; border.color: "#4CAF62"
+                Text { anchors.centerIn: parent; text: pg.running && pg.hubSeq === 0 ? "Update" : "Start"; color: "#E6F4EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                MouseArea { id: goMa; anchors.fill: parent; onClicked: pg.startSeq(0) } }
+            // SCOURGE sequence (3D-High only): 0x0C7 bursts + 0x4ED 16 km / 20 min at 5 Hz, as hkg_SCOURGE packages/battery
+            Rectangle { width: 200; height: 52; radius: 26; color: scMa.pressed ? "#2E5E3A" : "#1F3626"; border.color: "#4CAF62"
+                Text { anchors.centerIn: parent; text: pg.running && pg.hubSeq === 1 ? "Update SCOURGE" : "Start SCOURGE"; color: "#E6F4EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+                MouseArea { id: scMa; anchors.fill: parent; onClicked: pg.startSeq(1) } }
             // Stop: this page's timer; else Google Maps' preconditioning (for this route); Resume undoes that
             Rectangle { property bool resume: !pg.running && pg.mapsStopped
-                        width: 230; height: 52; radius: 26; color: resume ? (stMa.pressed ? "#2E5E3A" : "#1F3626") : (stMa.pressed ? "#5A2A26" : "#3A1E1E")
+                        width: 140; height: 52; radius: 26; color: resume ? (stMa.pressed ? "#2E5E3A" : "#1F3626") : (stMa.pressed ? "#5A2A26" : "#3A1E1E")
                         border.color: resume ? "#4CAF62" : "#B0503F"; opacity: pg.running || pg.mapsOn || resume ? 1 : 0.5
-                Text { anchors.centerIn: parent; text: parent.resume ? "Resume Maps" : "Stop"; color: parent.resume ? "#E6F4EA" : "#F4D8D2"; font.family: "HKMC_FONT_R"; font.pixelSize: 22 }
+                Text { anchors.centerIn: parent; text: parent.resume ? "Resume" : "Stop"; color: parent.resume ? "#E6F4EA" : "#F4D8D2"; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
                 MouseArea { id: stMa; anchors.fill: parent
                             onClicked: { if (!pg.hub) return
                                          if (pg.running) pg.hub.tap("precond.stop")

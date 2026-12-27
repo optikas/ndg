@@ -2133,10 +2133,13 @@ static int pc_run(int st, int cn, unsigned km, unsigned mn, int period, int dur_
   return rc?rc:rc2; }
 
 /* ------------------------------------------------------------------ battery preconditioning timer (both builds) */
-typedef struct { long cn, mn, km; char tok[48]; } ptreq_t;
+typedef struct { long cn, mn, km; int seq; char tok[48]; } ptreq_t;
+/* <req file> = "conn min km token [seq]"; seq 0 = NDG (0x227/0x558), 1 = SCOURGE sequence (3D-High 0x0C7/0x4ED bursts) */
 static int pt_read(const char *f, ptreq_t *r){
   FILE *x=fopen(f,"r"); if (!x) return -1; char b[160]=""; if (!fgets(b,sizeof b,x)) b[0]=0; fclose(x);
-  char tk[48]=""; if (sscanf(b,"%ld %ld %ld %47s",&r->cn,&r->mn,&r->km,tk)<4) return -1; sanitize(tk); snprintf(r->tok,sizeof r->tok,"%s",tk);
+  char tk[48]=""; r->seq=0; int nf=sscanf(b,"%ld %ld %ld %47s %d",&r->cn,&r->mn,&r->km,tk,&r->seq);
+  if (nf<4) return -1; sanitize(tk); snprintf(r->tok,sizeof r->tok,"%s",tk);
+  if (r->seq!=0 && r->seq!=1) return -2;
   return (r->cn>=0 && r->cn<=3 && r->mn>=1 && r->mn<=60 && r->km>=1 && r->km<=300) ? 0 : -2; }
 /* the maintainer: when the manual timer ends and the AA/Maps relay still wants preconditioning, the relay takes over.
    Only if a live nav-follow refreshed its want file in the last 3 s. Returns 1 = the relay took the handoff (no cancel). */
@@ -2156,6 +2159,115 @@ static int pc_handback(const char *ppf){
     if (lock_take_fd(&pclockfd,P_LOCK_PC,30)<0) logf_("precond-timer: PC lock busy after the withdrawn handoff - sending the cancel anyway (exempt)");
     return 0; }
   return 1; }                                            /* gone between the loop and unlink: taken */
+/* ---------------------------------------------------------- SCOURGE sequence (3D-High 0x0C7 / 0x4ED, E-GMP only)
+   Direct wire frames in the 3D-High head unit's own navigation layout, matching hkg_SCOURGE packages/battery (car-validated
+   on a 2022 IONIQ 5 EU, fw 260128, 2026-12-08: battery armed and heated 18 -> 21 C). Facts only - the protocol, not their code:
+     0x0C7 [00 00 00 B3 B4 00 00 00] bursts 3 frames + 3 frames, one frame per 40 ms (GAP_ANY_MS enforces the spacing):
+       mode-enable (conditioning latched off, 0x25D d5>>6 != 2): F0 07 x3 then E0 07 x3, wait for the mode, 3 s settle
+       start: 40 03 x3 then E0 07 x3;  retry every 70 s (max 4) while the heater has not come on
+       stop:  00 00 x3 then E0 07 x3
+     0x4ED [00 00 00 00 00 10 A0 00] (16 km / 20 min) every 200 ms while requested - without it the BMS ignores the start.
+   Runs only under precond-timer (PC lock + pid file), on a 3D-High car with TRY_UNTESTED (il.pc3d / il.car3d), fresh data. */
+static const uint8_t SC_MODE1[8]={0,0,0,0xF0,0x07,0,0,0}, SC_MODE2[8]={0,0,0,0xE0,0x07,0,0,0};
+static const uint8_t SC_START[8]={0,0,0,0x40,0x03,0,0,0}, SC_STOP[8]={0,0,0,0x00,0x00,0,0,0};
+static const uint8_t SC_NAV[8]  ={0,0,0,0x00,0x00,0x10,0xA0,0x00};
+
+static int tx3g(uint16_t wid, const uint8_t w[8], const char *what, int need_fresh){
+  char hx[64]; snprintf(hx,sizeof hx,"%02X %02X %02X %02X %02X %02X %02X %02X",w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
+  if (!(wid==0x0C7 || wid==0x4ED)){ logf_("REFUSED id=0x%03X [%s] %s: the SCOURGE sequence sends 0x0C7 / 0x4ED only",wid,hx,what); return 3; }
+  il_t il; interlock(&il); snprintf(il_last,sizeof il_last,"%s",il.why);
+  if (!g_ptimer){ logf_("REFUSED id=0x%03X [%s] %s: SCOURGE sequence only under precond-timer",wid,hx,what); return 3; }
+  if (need_fresh && !(il.fresh && (il.car3d || il.pc3d))){
+    logf_("REFUSED id=0x%03X [%s] %s: SCOURGE interlock: %s%s",wid,hx,what,il.car3d||il.pc3d?"":"not a 3D-High car; ",il.why);
+    write_status(il.why); return 4; }
+  rate_wait(wid); last_any=mono_ms(); rate_commit(); self_add(wid,w);
+  if (dry){ logf_("DRYRUN would send SetCANMicomRecv ay=[%02X %02X 08 %s] id=0x%03X %s | timer(scourge): %s",(uint8_t)(wid>>8),(uint8_t)wid,hx,wid,what,il.why); return 0; }
+  uint8_t ay[11]={(uint8_t)(wid>>8),(uint8_t)wid,0x08,w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]};
+  char err[160]=""; int rc=0;
+  if (dfd<0 && dbus_open(err,sizeof err)<0){ logf_("SEND-ERROR id=0x%03X [%s] %s -> D-Bus: %s",wid,hx,what,err); write_status(il.why); return 7; }
+  uint32_t s=send_call("com.lge.car.micom","/Can","com.lge.car.micom.can","SetCANMicomRecv",ay,sizeof ay);
+  if (!s){ snprintf(err,sizeof err,"write failed"); rc=-1; } else rc=wait_reply(s,err,sizeof err,1500);
+  if (rc==0) logf_("SENT id=0x%03X [%s] %s -> D-Bus method_return (acceptance: see DLT MMUS) | timer(scourge): %s",wid,hx,what,il.why);
+  else logf_("SEND-ERROR id=0x%03X [%s] %s -> %s | timer(scourge): %s",wid,hx,what,rc<0?"timeout/io":err,il.why);
+  write_status(il.why);
+  return rc==0?0:7; }
+/* kind: 0 mode-enable (F0 07), 1 start (40 03), 2 stop (00 00); then E0 07 x3 (rate_wait spaces the frames 40 ms) */
+static int sc_burst(int kind, const char *what, int need_fresh){
+  const uint8_t *a = kind==0 ? SC_MODE1 : kind==1 ? SC_START : SC_STOP;
+  for (int i=0;i<3;i++){ int rc=tx3g(0x0C7,a,what,need_fresh); if (rc) return rc; }
+  for (int i=0;i<3;i++){ int rc=tx3g(0x0C7,SC_MODE2,what,need_fresh); if (rc) return rc; }
+  return 0; }
+typedef struct { int pcst_ok; double pcst; int tmin_ok; double tmin; int gear_ok; double gear; } scstate_t;
+static void sc_read(scstate_t *s){
+  memset(s,0,sizeof *s); const char *pj=P_CANJSON; if (dry && getenv("NDG_CANJSON")) pj=getenv("NDG_CANJSON");
+  long aj=-1; char *j=slurp(pj,&aj); if (!j) return; double v;
+  if (jok(j,"PCST") && jnum(j,"PCST",&v)){ s->pcst_ok=1; s->pcst=v; }
+  if (jok(j,"BT_MIN") && jnum(j,"BT_MIN",&v)){ s->tmin_ok=1; s->tmin=v; }
+  if (jok(j,"GEAR") && jnum(j,"GEAR",&v)){ s->gear_ok=1; s->gear=v; }
+  free(j); }
+
+static int pt_scourge(const char *reqf, ptreq_t *q0, const char *ppf){
+  int cn=(int)q0->cn; long km0=q0->km;
+  long tsec = dry && getenv("NDG_PTSECS") ? atol(getenv("NDG_PTSECS")) : 0;   /* host tests only: total in s instead of min */
+  long tot = tsec>0 ? tsec*1000L : q0->mn*60000L, t0=mono_ms(), nchk=t0+1000, nst=0, capend=t0+3600000L;
+  char tok[48]; snprintf(tok,sizeof tok,"%s",q0->tok);
+  scstate_t st; sc_read(&st);
+  logf_("precond-timer(SCOURGE): %ld km in %ld min, E-GMP sequence: 0x4ED [00 00 00 00 00 10 A0 00] at 5 Hz + 0x0C7 bursts (40 ms); request re-read every 1 s",q0->km,q0->mn);
+  logf_("scourge: PCST=%s%.0f (0 idle/conditioning off, 1 armed, 2 heating), BT_MIN=%s%.0f, gear=%s%.0f",st.pcst_ok?"":"?",st.pcst_ok?st.pcst:0,
+        st.tmin_ok?"":"?",st.tmin_ok?st.tmin:0,st.gear_ok?"":"?",st.gear_ok?st.gear:0);
+  if (st.tmin_ok && st.tmin > 21.0){ logf_("REFUSED precond-timer(SCOURGE): battery already warm (min cell %.1f C > 21 C) - no preheat needed",st.tmin);
+    write_status("REFUSED: battery already warm (min cell > 21 C)"); return 4; }
+  { il_t il0; interlock(&il0); if (il0.soc_ok && il0.soc < 20.0){ logf_("REFUSED precond-timer(SCOURGE): SoC %.0f%% < 20%% (the BMS will not warm the battery)",il0.soc);
+      write_status("REFUSED: SoC below 20%"); return 4; } }
+  if (!st.gear_ok) logf_("scourge: WARNING gear (0x036) not decoded yet - not gating on READY");
+  int rc=0, sent=0, attempt=0, done=0, nupd=0, heating=0, armed_logged=0;
+  long ldt=-1000000, next_retry=0;
+  if (st.pcst_ok && st.pcst < 1){
+    logf_("scourge: conditioning mode off (PCST=0): mode-enable burst 0x0C7 F0 07 x3 + E0 07 x3");
+    if ((rc=sc_burst(0,"scourge mode-enable burst 0x0C7",1))) goto fin;
+    sent=1;
+    long w=mono_ms()+2000; int ok=0;
+    while (!g_stop && mono_ms()<w){ sleep_ms(100); sc_read(&st); if (st.pcst_ok && st.pcst>=1){ ok=1; break; } }
+    if (ok) logf_("scourge: conditioning mode confirmed (PCST=%.0f), 3 s settle",st.pcst);
+    else logf_("scourge: conditioning mode not confirmed in 2 s - continuing with the start burst anyway (as SCOURGE)");
+    for (int i=0;i<30 && !g_stop;i++) sleep_ms(100);
+  }
+  while (!g_stop){
+    long now=mono_ms();
+    if (now>=capend){ logf_("precond-timer(SCOURGE): 60 min cap reached"); break; }
+    if (now>=nchk){ nchk=now+1000; sc_read(&st); ptreq_t p;
+      if (pt_read(reqf,&p)==0 && strcmp(p.tok,tok)){
+        snprintf(tok,sizeof tok,"%s",p.tok); nupd++;
+        if (p.seq!=1) logf_("precond-timer(SCOURGE): the request now says NDG sequence - this run keeps the SCOURGE frames until it ends");
+        if (p.cn!=cn) logf_("precond-timer(SCOURGE): connector %d -> %ld (not used by this sequence)",cn,p.cn);
+        tot = tsec>0 ? tsec*1000L : p.mn*60000L; t0=now; km0=p.km;
+        logf_("precond-timer(SCOURGE): RE-TARGET #%d (%s): %ld km in %ld min, countdown restarted, no cancel",nupd,tok,p.km,p.mn); } }
+    long rem=tot-(now-t0); if (rem<=0){ done=1; logf_("precond-timer(SCOURGE): countdown finished (arrived)"); break; }
+    if (attempt==0 || (now>=next_retry && !heating)){
+      if (attempt>=4){ logf_("scourge: 4 start bursts sent and the heater did not come on - stopping"); break; }
+      if (attempt>0) logf_("scourge: no heating after 70 s - retry start burst #%d",attempt+1);
+      if ((rc=sc_burst(1,"scourge start burst 0x0C7",1))) break;
+      sent=1; attempt++; next_retry=mono_ms()+70000; ldt=-1000000; armed_logged=0;
+    }
+    if (st.pcst_ok && st.pcst>=2){ if (!heating) logf_("scourge: battery heater on (PCST=2) - sequence running"); heating=1; }
+    else if (!heating && st.pcst_ok && st.pcst==1 && attempt==1 && !armed_logged){ armed_logged=1; logf_("scourge: battery armed (PCST=1) - waiting for the heater (retry every 70 s while off)"); }
+    if (mono_ms()-ldt>=200){ ldt=mono_ms(); if ((rc=tx3g(0x4ED,SC_NAV,"scourge 0x4ED nav-precondition override (16 km / 20 min)",1))) break; sent=1; }
+    unsigned mn=(unsigned)((rem+59999)/60000), km=(unsigned)((km0*rem+tot/2)/tot); if (km<1) km=1;
+    snprintf(g_state,sizeof g_state,"ptimer %s %u km %u min left %ld s of %ld s",CONN_NAME[cn&3],km,mn,rem/1000,tot/1000);
+    if (now>=nst){ nst=now+1000; write_status(il_last); }
+    sleep_ms(40);
+  }
+ fin:;
+  int rc2=0;
+  if (!sent) logf_("precond-timer(SCOURGE): nothing was sent (%s) -> no cancel needed",rc==4?"interlock refused the first frame":(g_stop?"stopped":"ended"));
+  else if (rc!=4 && pc_handback(ppf)) logf_("precond-timer(SCOURGE): %s -> handed back to the Maps relay (it still wants preconditioning): no cancel, the relay sends its own frames",done?"done":(g_stop?"STOP":"ended"));
+  else { logf_("scourge: %s -> stop burst 0x0C7 (00 00 x3 + E0 07 x3)",done?"done":(g_stop?"STOP":(rc==4?"interlock lost":"ended")));
+    int e=sc_burst(2,"scourge stop burst 0x0C7",rc!=4); if (e && !rc) rc2=e; }
+  if (ppf) unlink(ppf);
+  pclock_release();
+  snprintf(g_state,sizeof g_state,"idle"); write_status(il_last);
+  return rc==4&&!sent ? 4 : (rc?rc:rc2); }
+
 static int pt_run(const char *reqf){
   ptreq_t q; int r=pt_read(reqf,&q);
   if (r<0){ logf_("REFUSED precond-timer: request %s %s (want: conn 0-3, min 1-60, km 1-300, token)",reqf,r==-1?"missing/unreadable":"out of range"); return 8; }
@@ -2165,6 +2277,11 @@ static int pt_run(const char *reqf){
   /* the PC channel only (turn-by-turn keeps the cluster). The pid file is written FIRST: a Maps relay holding the PC lock
      sees it within 500 ms and stands down (no cancel), then we get the lock. A CAN TX page test holds it longer -> BUSY. */
   if (lock_take_fd(&pclockfd,P_LOCK_PC,40)<0){ logf_("BUSY: %s is held (a CAN TX page precond test?) - stop it first",P_LOCK_PC); if (ppf) unlink(ppf); return 6; }
+  if (q.seq==1){
+    il_t il; interlock(&il);
+    if (!(il.car3d || il.pc3d)){ logf_("REFUSED precond-timer(SCOURGE): 3D-High (E-GMP) cars only - a 2D/3DL car has no 0x0C7/0x4ED; use the NDG sequence (PRECOND_SEQ=0)");
+      if (ppf) unlink(ppf); pclock_release(); return 8; }
+    return pt_scourge(reqf,&q,ppf); }
   logf_("precond-timer: %s connector, %ld km in %ld min, counting down; 0x558 every %.1f s; then the vendor CANCEL (request re-read every 1 s)",
         CONN_NAME[q.cn&3],q.km,q.mn,PC_PERIOD_MS/1000.0);
   long tsec = dry && getenv("NDG_PTSECS") ? atol(getenv("NDG_PTSECS")) : 0;   /* host tests only: total in s instead of min */
