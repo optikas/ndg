@@ -2294,6 +2294,31 @@ static int pt_run(const char *reqf){
   char tok[48]; snprintf(tok,sizeof tok,"%s",q.tok);
   int rc=0, sent=0, need227=1, nupd=0, done=0, nre=0; unsigned lkm=0, lmn=0; uint8_t s8[8], d8[8];
   long wst=0, tre=-100000;   /* wall time of our last 0x227; last contradiction re-send (mono) */
+  /* 3D-High (E-GMP): the NDG frames do NOT arm the car by themselves - 0x227 status 2 (translated 0x0C7 FF 00 00 40 03)
+     starts conditioning only when the conditioning mode is already on (0x25D d5>>6 == 2). If PCMODE is not 2, send the
+     mode-enable burst first (the frames the SCOURGE sequence used: 0x0C7 F0 07 x3 + E0 07 x3 -> PCMODE 1->2) and wait for
+     PCMODE 2 + 3 s settle. 2026-12-27 car: NDG alone never heated with PCMODE=1; NDG with PCMODE already 2 heated in 67 s. */
+  { il_t ilx; interlock(&ilx);
+    if (ilx.car3d || ilx.pc3d){
+      scstate_t st; sc_read(&st);
+      if (!st.pcmode_ok || st.pcmode < 2){
+        logf_("precond-timer: 3D-High conditioning mode off (PCMODE=%s%.0f, 0x25D d5>>6): mode-enable burst 0x0C7 F0 07 x3 + E0 07 x3 first",
+              st.pcmode_ok?"":"?", st.pcmode_ok?st.pcmode:0);
+        int erc=sc_burst(0,"mode-enable burst 0x0C7 (3D-High, before the NDG 0x227)",1);
+        if (!erc){
+          sent=1;
+          if (dry) logf_("precond-timer: DRYRUN arming burst logged - skipping the 2 s confirm + 3 s settle");
+          else {
+            long w=mono_ms()+2000; int okp=0;
+            while (!g_stop && mono_ms()<w){ sleep_ms(100); sc_read(&st); if (st.pcmode_ok && st.pcmode>=2){ okp=1; break; } }
+            if (okp) logf_("precond-timer: conditioning mode confirmed (PCMODE=%.0f), 3 s settle",st.pcmode);
+            else logf_("precond-timer: conditioning mode not confirmed in 2 s - continuing with 0x227 anyway");
+            for (int i=0;i<30 && !g_stop;i++) sleep_ms(100);
+          }
+        } else logf_("precond-timer: mode-enable burst failed (rc %d) - continuing with 0x227 anyway",erc);
+      }
+    }
+  }
   while (!g_stop){
     long now=mono_ms();
     if (now>=capend){ logf_("precond-timer: 60 min cap reached"); break; }
