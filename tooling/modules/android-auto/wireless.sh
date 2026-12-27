@@ -17,7 +17,7 @@
 #      Wi-Fi run vbtd-63). Used at plug / after a settings change when wireless AA is off or the unit has no Wi-Fi chip.
 #   NDG_REVERT=1 : teardown everything we started + restart AppProjection (unmaps the helper). The vbtd bridge stays
 #                  mapped but DISARMED (vendor handler pointer restored) - vbtd is never restarted by us.
-# Options: PJ_SSID PJ_PSK PJ_CH(149) PJ_WAIT(0 = until phone/STOP) PJ_HOLD(86400) PJ_PHONE(bdaddr pin, optional) AA_VER16=1 AA_FORCE=1
+# Options: PJ_SSID PJ_PSK PJ_CH(6) PJ_WAIT(0 = until phone/STOP) PJ_HOLD(86400) PJ_PHONE(bdaddr pin, optional) AA_VER16=1 AA_FORCE=1
 # AA first-use notice / auto-open (late, the maintainer): LOGGING always; the two workarounds are OFF by default,
 #   separately toggleable, "TBD whether needed":
 #   AA_NOTICE_SKIP=1  RAM-only 1-byte patch: a stored "1" no longer requests the first-use notice (stored value untouched)

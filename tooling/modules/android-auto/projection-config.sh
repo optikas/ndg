@@ -2,7 +2,7 @@
 # Read shared projection AP identity from USB-only config without sourcing/evaluating it.
 # Optional <stick>/ndg-projection.conf: SSID=InsterAA, CHANNEL=149, HIDDEN=0, NAME=<HU name>
 PROJ_SSID=InsterAA; PROJ_CH=$(sed -n 's/^PROJ_AP_CH=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1); PROJ_HIDDEN=$(sed -n 's/^AA_AP_HIDDEN=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1); PROJ_NAME=
-[ -n "$PROJ_CH" ] || PROJ_CH=149
+[ -n "$PROJ_CH" ] || PROJ_CH=6
 [ -n "$PROJ_HIDDEN" ] || PROJ_HIDDEN=0
 # Hotspot name from the car (gschuurman 72da4af / 244af59, Kia Ceed): <car>AA, e.g. CeedAA; InsterAA on the Inster and
 # whenever the car is not known. Decided ONCE per boot and kept in /tmp/.ndg_aa_ssid, so Android Auto and CarPlay (both
@@ -21,7 +21,7 @@ _ps=$( { tr -cd 'A-Za-z0-9' < /tmp/.ndg_aa_ssid; } 2>/dev/null | head -c 32)
 if [ -z "$_ps" ]; then _ps="$(proj_car_name)AA"; printf '%s' "$_ps" > /tmp/.ndg_aa_ssid 2>/dev/null; fi
 PROJ_SSID=$_ps
 # AP regulatory country (Oldcustard 48948ec): COUNTRY=<2 letters> in ndg-projection.conf, or AA_AP_COUNTRY in the
-# environment; PT otherwise (as before). Channel 149 (default) must be allowed there. projection-ap.sh reads the file.
+# environment; PT otherwise (as before). Channel 6 (default) must be allowed there. projection-ap.sh reads the file.
 PROJ_COUNTRY=${AA_AP_COUNTRY:-}
 PROJ_FILE="${USB_ROOT:-}/ndg-projection.conf"
 if [ -f "$PROJ_FILE" ]; then
@@ -33,7 +33,7 @@ PROJ_COUNTRY=$(printf '%s' "$PROJ_COUNTRY" | tr -cd 'A-Za-z' | tr 'a-z' 'A-Z'); 
 printf '%s\n' "$PROJ_COUNTRY" > /tmp/.ndg_ap_country 2>/dev/null
 case "$PROJ_SSID" in ''|*[!A-Za-z0-9._-]*) PROJ_SSID=InsterAA;; esac
 [ "${#PROJ_SSID}" -le 32 ] || PROJ_SSID=InsterAA
-case "$PROJ_CH" in 1|6|11|36|40|44|48|149|153|157|161) ;; *) PROJ_CH=149;; esac
+case "$PROJ_CH" in 1|6|11|36|40|44|48|149|153|157|161) ;; *) PROJ_CH=6;; esac
 case "$PROJ_HIDDEN" in 1) ;; *) PROJ_HIDDEN=0;; esac
 case "$PROJ_NAME" in *[!A-Za-z0-9._\ -]*|'') PROJ_NAME=;; esac
 PROJ_NAME=$(printf '%s' "$PROJ_NAME" | cut -c1-32)
