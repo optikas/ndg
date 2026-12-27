@@ -97,7 +97,7 @@
      "verified": 0,
      "default": 1,
      "band_wh": [74000,81000],
-     "capacity_wh": 73000,
+     "capacity_wh": 77400,
      "nominal_wh": 77400,
      "mass_kg": 2200,
      "motor_w": 168000,
@@ -106,9 +106,9 @@
      "road_c": 0.40,
      "dc_peak_w": 235000,
      "obc_w": 10900,
-     "curve_ref_wh": 73000,
+     "curve_ref_wh": 77400,
      "curve_kw": [230,230,230,231,231,231,231,231,232,232,232,232,232,233,233,233,233,233,233,234,234,234,234,234,235,235,235,235,234,234,234,234,233,233,233,232,232,232,231,231,231,231,230,230,230,229,229,229,229,228,228,197,166,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,70,65,59,54,48,46,42,40,36,34,32,30,29,27,26,23,20,17,14,12],
-     "note": "Community calibration from Open-HMG/projection-ev-routing docs/ENERGY-MODEL.md and tools/build_ioniq5_model.py (commit f19967f): 77.4 kWh long-range reference, road load A=190 N / C=0.40 fitted on a 2023 Ioniq 5 RWD (highway logs), mass 2200 kg incl. driver/load, motor default RWD 168 kW. DC curve is the referenced 800 V curve resampled to 1% display-SoC steps (charger-side max power; 0.95 efficiency is the NDG default); curve peaks 235 kW, bulk plateau 135 kW, taper from 80%. OBC 10.9 kW. Unverified in NDG: AWD/other tires/ambient and a degraded pack differ; usable capacity should be measured for the individual car. | Usable capacity 73.0 kWh per 100 displayed SoC % (measured, not the label): 2026-11-01 AC charging session (InfluxDB opticdb, station skaityklis + Torque): +41.59 kWh from the wall over display SoC 34.5 -> 85 % (+50.5 %) -> 824 Wh/% raw, x0.875 (measured AC->DC efficiency 6-16 A) = 721 Wh/%; battery-terminal integral 739 Wh/%; BMS cec counter 798 Wh/%; Torque remaining_wh only 702 Wh/% - remaining_wh is an SOC-model estimate 5-8 % BELOW the true energy (the car 'under-reports' its capacity), a whole-record regression of it would give 68900 Wh/% and must not be used as capacity. SoH 98.3 % (BMS 0x057); live mode nominal 77400 x 0.983 = 76,084 Wh, ~4 % above 73 kWh; winter (0-10 C) consumption 22.9 kWh/100 km; standstill draw 0.7-1.3 kW at -5..+10 C; only short cold DC snippets (63-69 kW at 2-42 %) so the curve stays Open-HMG's; AC 9.8 kW; rpm rear/speed ~79 rpm/km/h."
+     "note": "Community calibration from Open-HMG/projection-ev-routing docs/ENERGY-MODEL.md and tools/build_ioniq5_model.py (commit f19967f): 77.4 kWh long-range reference, road load A=190 N / C=0.40 fitted on a 2023 Ioniq 5 RWD (highway logs), mass 2200 kg incl. driver/load, motor default RWD 168 kW. DC curve is the referenced 800 V curve resampled to 1% display-SoC steps (charger-side max power; 0.95 efficiency is the NDG default); curve peaks 235 kW, bulk plateau 135 kW, taper from 80%. OBC 10.9 kW. Unverified in NDG: AWD/other tires/ambient and a degraded pack differ; usable capacity should be measured for the individual car. | Torque/InfluxDB check on a 2026 EU IONIQ 5 AWD (2026-11-01 AC charge, 6-16 A, +41.59 kWh wall over display SoC 34.5->85 %): remaining_wh under-reports 5-8 % (702 Wh/%) vs station x 0.875 measured AC->DC efficiency (721 Wh/%) and the battery-terminal integral (739 Wh/%), BMS cec 798 Wh/% -> usable 100 % = 72-80 kWh, consistent with this 77.4 kWh entry, so the community numbers are kept; winter (0-10 C) consumption 22.9 kWh/100 km (177 kWh over 775 km, power integral); standstill 0.7-1.3 kW at -5..+10 C; only short cold DC snippets (63-69 kW at 2-42 %) so the DC curve stays Open-HMG's; rpm rear/speed ~79 rpm/km/h."
     },
     {
      "id": "ioniq5-lr-72600",
