@@ -59,6 +59,8 @@ ap_extra_down(){
   for p in $(pidof dropbear 2>/dev/null); do case "$(tr '\0' ' ' 2>/dev/null <"/proc/$p/cmdline")" in *"$SSHD/dropbear"*) kill "$p" 2>/dev/null;; esac; done
   while iptables -D INPUT -i "$W0" -s 10.10.0.0/24 -d "$IP" -p tcp --dport 22 -j ACCEPT 2>/dev/null; do :; done
   grep -q " /etc/shells " /proc/mounts 2>/dev/null && [ -f "$SSHD/shells.bound" ] && umount /etc/shells 2>/dev/null
+  grep -q " /etc/passwd " /proc/mounts 2>/dev/null && [ -f "$SSHD/passwd.bound" ] && umount /etc/passwd 2>/dev/null
+  [ -f "$SSHD/passwd.bak" ] && { _pw=$(readlink -f /etc/passwd 2>/dev/null); [ -n "$_pw" ] && cp "$SSHD/passwd.bak" "$_pw" 2>/dev/null; }
   rm -f /tmp/.ndg_aa_ssh.status; rm -rf "$SSHD"; }
 # <<< mod:ssh
 probe(){ [ -f "$(dirname "$0")/_aa_notice_probe.sh" ] && sh "$(dirname "$0")/_aa_notice_probe.sh" "$1" >>"$L" 2>&1
@@ -565,6 +567,18 @@ if [ "$APS" = 1 ]; then
     if [ -n "$RSH" ] && [ -f /etc/shells ] && ! grep -qx "$RSH" /etc/shells 2>/dev/null; then
       cp /etc/shells "$SSHD/shells"; echo "$RSH" >> "$SSHD/shells"
       mount --bind "$SSHD/shells" /etc/shells 2>>"$L" && : > "$SSHD/shells.bound" && echo "  /etc/shells bound (+$RSH, RAM-only)" >>"$L"; fi
+    # dropbear starts the user's shell from /etc/passwd; on this car root's shell is a nologin ("This account is currently not available.").
+    # Rewrite it in RAM to the first shell from /etc/shells (passwd is /tmp/passwd on the car, reverts on reboot); like the home SSH does.
+    _pw=$(readlink -f /etc/passwd 2>/dev/null); [ -z "$_pw" ] && _pw=/etc/passwd
+    _rs=$(grep '^root:' "$_pw" 2>/dev/null | cut -d: -f7)
+    _vs=$(grep -m1 -E '^/[^#]*sh$' /etc/shells 2>/dev/null); [ -z "$_vs" ] && _vs=$(grep -m1 -E '^/' /etc/shells 2>/dev/null); [ -z "$_vs" ] && _vs=/bin/sh
+    case "$_rs" in ""|*nologin*|*false*|*noshell*)
+      if [ -w "$_pw" ]; then cp "$_pw" "$SSHD/passwd.bak" 2>/dev/null
+        sed -i "s#^\(root\(:[^:]*\)\{5\}:\)[^:]*#\1$_vs#" "$_pw" 2>/dev/null
+        mark "S5b root shell fixed: $_rs -> $_vs (RAM-only, /etc/passwd)"
+      else cp "$_pw" "$SSHD/passwd" 2>/dev/null && sed -i "s#^\(root\(:[^:]*\)\{5\}:\)[^:]*#\1$_vs#" "$SSHD/passwd" && mount --bind "$SSHD/passwd" /etc/passwd && : > "$SSHD/passwd.bound" && mark "S5b root shell fixed by /etc/passwd bind: $_rs -> $_vs"
+      fi ;;
+    esac
     iptables -I INPUT 1 -i "$W0" -s 10.10.0.0/24 -d "$IP" -p tcp --dport 22 -j ACCEPT
     "$SSHD/dropbear" -D "$SSHD/.ssh" -r "$SSHD/hostkey" -p "$IP:22" -s -g -E -P "$SSHD/pid" >>"$L" 2>&1 & sleep 1
     [ -f "$SSHD/pid" ] && [ -d "/proc/$(cat "$SSHD/pid")" ] && mark "S5b SSH UP on $IP:22 (key-only; from the hotspot only) host key $("$SSHD/dropbearkey" -y -f "$SSHD/hostkey" 2>/dev/null | sed -n 's/^Fingerprint: //p')" \
