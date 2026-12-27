@@ -33,7 +33,7 @@ PROJ_COUNTRY=$(printf '%s' "$PROJ_COUNTRY" | tr -cd 'A-Za-z' | tr 'a-z' 'A-Z'); 
 printf '%s\n' "$PROJ_COUNTRY" > /tmp/.ndg_ap_country 2>/dev/null
 case "$PROJ_SSID" in ''|*[!A-Za-z0-9._-]*) PROJ_SSID=InsterAA;; esac
 [ "${#PROJ_SSID}" -le 32 ] || PROJ_SSID=InsterAA
-case "$PROJ_CH" in 36|40|44|48|149|153|157|161) ;; *) PROJ_CH=149;; esac
+case "$PROJ_CH" in 1|6|11|36|40|44|48|149|153|157|161) ;; *) PROJ_CH=149;; esac
 case "$PROJ_HIDDEN" in 1) ;; *) PROJ_HIDDEN=0;; esac
 case "$PROJ_NAME" in *[!A-Za-z0-9._\ -]*|'') PROJ_NAME=;; esac
 PROJ_NAME=$(printf '%s' "$PROJ_NAME" | cut -c1-32)

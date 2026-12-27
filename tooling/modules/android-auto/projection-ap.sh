@@ -105,7 +105,7 @@ net_tune(){
 radio_untested(){ [ "$(sed -n 's/^AA_NET_TUNE=\([01]\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)" != 0 ] && grep -q '^TRY_UNTESTED=1' /tmp/.ndg_settings.conf 2>/dev/null && command -v wl >/dev/null 2>&1; }
 radio_eu(){ if [ -n "${PJ_EU:-}" ]; then [ "$PJ_EU" = 1 ]; else grep -q '\.EUR\.' /etc/version.txt 2>/dev/null || [ -e /app/bin/AppEURadio ]; fi; }
 # radio_width WIDE CH -> 80 | 40 | 20: what start_ap1 asks for
-radio_width(){ [ "$1" = 1 ] || { echo 20; return; }; if radio_untested && radio_eu && [ "$2" -ge 149 ]; then echo 40; else echo 80; fi; }
+radio_width(){ [ "$1" = 1 ] || { echo 20; return; }; [ "$2" -le 14 ] && { echo 20; return; }; if radio_untested && radio_eu && [ "$2" -ge 149 ]; then echo 40; else echo 80; fi; }
 radio_pre(){   # $1 = width (80/40/20). mpc 0 before 'down': without the chip clock bw_cap answers "clock not active"
   radio_untested || return 0
   tmo 3 wl -i "$WLAN" mpc 0 >/dev/null 2>&1; tmo 3 wl -i "$WLAN" down >/dev/null 2>&1; tmo 3 wl -i "$WLAN" mpc 0 >/dev/null 2>&1
@@ -205,7 +205,7 @@ case "$1" in
     [ "$#" -ge 7 ] || usage
     owner=$2; opid=$3; ssid=$4; psk=$5; ch=$6; bb=$7; hidden=${8:-0}
     case "$owner" in aa|carplay) ;; *) usage;; esac
-    case "$ch" in 36|40|44|48|149|153|157|161) ;; *) echo "unsupported shared AP channel: $ch"; exit 2;; esac
+    case "$ch" in 1|6|11|36|40|44|48|149|153|157|161) ;; *) echo "unsupported shared AP channel: $ch"; exit 2;; esac
     [ ${#psk} -ge 8 ] || { echo "shared AP PSK is too short"; exit 2; }
     lock; mkdir -p "$ROOT/owners"
     if ap_up "$ssid" "$ch" "$psk"; then echo "ap: shared AP already up - adding $owner"
