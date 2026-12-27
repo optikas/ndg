@@ -59,7 +59,7 @@ ap_extra_down(){
   for p in $(pidof dropbear 2>/dev/null); do case "$(tr '\0' ' ' 2>/dev/null <"/proc/$p/cmdline")" in *"$SSHD/dropbear"*) kill "$p" 2>/dev/null;; esac; done
   while iptables -D INPUT -i "$W0" -s 10.10.0.0/24 -d "$IP" -p tcp --dport 22 -j ACCEPT 2>/dev/null; do :; done
   grep -q " /etc/shells " /proc/mounts 2>/dev/null && [ -f "$SSHD/shells.bound" ] && umount /etc/shells 2>/dev/null
-  rm -rf "$SSHD"; }
+  rm -f /tmp/.ndg_aa_ssh.status; rm -rf "$SSHD"; }
 # <<< mod:ssh
 probe(){ [ -f "$(dirname "$0")/_aa_notice_probe.sh" ] && sh "$(dirname "$0")/_aa_notice_probe.sh" "$1" >>"$L" 2>&1
   ndg_scrub_cp /tmp/.ndg_aa_notice.log "$OUT/aa_notice_probe.log"; }
@@ -569,6 +569,7 @@ if [ "$APS" = 1 ]; then
     "$SSHD/dropbear" -D "$SSHD/.ssh" -r "$SSHD/hostkey" -p "$IP:22" -s -g -E -P "$SSHD/pid" >>"$L" 2>&1 & sleep 1
     [ -f "$SSHD/pid" ] && [ -d "/proc/$(cat "$SSHD/pid")" ] && mark "S5b SSH UP on $IP:22 (key-only; from the hotspot only) host key $("$SSHD/dropbearkey" -y -f "$SSHD/hostkey" 2>/dev/null | sed -n 's/^Fingerprint: //p')" \
       || { mark "S5b SSH FAILED to start (see dropbear lines)"; ap_extra_down; }
+    [ -f "$SSHD/pid" ] && echo "$IP:22 up $(date +%H:%M:%S)" > /tmp/.ndg_aa_ssh.status 2>/dev/null
   fi
 fi
 # <<< mod:ssh

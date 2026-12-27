@@ -10,6 +10,7 @@ Item {
     id: pg
     property var hub: null
     property var set: ({ PROJ_AP_CH: 149, AA_AP_HIDDEN: 0 })
+    property string sshSt: ""
     property string ssid: "InsterAA"     // this boot's shared hotspot name (android-auto/projection-config.sh: <car>AA)
     property var nf: ({})                // /tmp/.ndg_navfocus.json (the helper's navigation-priority state; absent = stock)
     property real cw: width - 14         // a full-width card (the moved navigation-priority card sizes its chips from it)
@@ -34,6 +35,7 @@ Item {
             pg.set = pg.unheld(s)
         })
         readFile("/tmp/.ndg_aa_ssid", function(t) { var v = t.replace(/[^A-Za-z0-9._-]/g, ""); if (v !== "") pg.ssid = v })
+        readFile("/tmp/.ndg_aa_ssh.status", function(t) { pg.sshSt = String(t || "").replace(/\s+/g, " ").trim() })
         readFile("/tmp/.ndg_navfocus.json", function(t) { try { pg.nf = t ? JSON.parse(t) : ({}) } catch (e) { pg.nf = ({}) } })
         readFile("/tmp/.ndg_addio.json", function(t) { try { pg.addio = t ? JSON.parse(t) : ({}) } catch (e) { pg.addio = ({}) } })
     }
@@ -132,7 +134,7 @@ Item {
                 Text { x: 0; y: 44; width: parent.width - 100; wrapMode: Text.WordWrap; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "SSH on the hotspot (10.10.0.1:22, key-only)" }
                 NdgToggle { x: parent.width - 86; y: 44; on: (pg.set.AA_AP_SSH || 0) === 1; onToggled: pg.pick("AA_AP_SSH", on ? 0 : 1) }
                 Text { x: 0; y: 96; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 15
-                       text: "Needs developer tools and SSH_PUBKEY in ndg-private.conf. Applies the next time the hotspot starts. Only from 10.10.0.0/24; removed when the hotspot stops." }
+                       text: (pg.sshSt !== "" ? "RUNNING: dropbear on " + pg.sshSt + " · " : "") + "Needs developer tools and SSH_PUBKEY in ndg-private.conf. Applies the next time the hotspot starts. Only from 10.10.0.0/24; removed when the hotspot stops." }
             }
             // <<< mod:ssh
         }
