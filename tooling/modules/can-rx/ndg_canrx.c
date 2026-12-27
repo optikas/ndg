@@ -135,7 +135,7 @@ enum { KW, LDCW, ACW, PTCW, CLIMW, DATCW, BATW, HEATW, SOC, DTE, DTEC, SPD, SPDU
        /* b: Energy-info counters (Electronics, Battery care) */
        ELDC, EHEAT,
        /* c: preconditioning state, learned from the on-car recording (PRECONDITIONING.md s4.1) */
-       PCST, PCACT, PCIND,
+       PCST, PCACT, PCIND, PCMODE,
        /* d (battery-data): pack power/voltage/current, temperatures, heater/chiller, driver-only. These keys are
           written as null (not 0) while unknown. Evidence + confidence: can-rx/FIELDS.md */
        BATT_KW, BATT_V, BATT_A, BT_MIN, BT_MAX, BT_INLET, BT_OUTLET, BT_HEATER, BT_CHILLER, BT_CHILLW, CV_MIN, CV_MAX,
@@ -154,7 +154,7 @@ enum { KW, LDCW, ACW, PTCW, CLIMW, DATCW, BATW, HEATW, SOC, DTE, DTEC, SPD, SPDU
 #define FIRST_NULLKEY BATT_KW
 static const char *fname[NFLD] = { "KW","LDCW","ACW","PTCW","CLIMW","DATCW","BATW","HEATW","SOC","DTE","DTEC",
   "SPD","SPDU","ODO","WFL","WFR","WRL","WRR","AMB","GEAR","SCUPOS","CHG","CHGQ","RTIME","RTIMEQ","TSOC","TSOCQ",
-  "ACW1","PTCW1","CAPWH","V12SOC","BMSSOC","SPD1","SPDU1","DTE1","ODO1","TSR","EMOT","EGEN","ECLIM","ELDC","EHEAT","PCST","PCACT","PCIND",
+  "ACW1","PTCW1","CAPWH","V12SOC","BMSSOC","SPD1","SPDU1","DTE1","ODO1","TSR","EMOT","EGEN","ECLIM","ELDC","EHEAT","PCST","PCACT","PCIND","PCMODE",
   "BATT_KW","BATT_V","BATT_A","BT_MIN","BT_MAX","BT_INLET","BT_OUTLET","BT_HEATER","BT_CHILLER","BT_CHILLW","CV_MIN","CV_MAX",
   "KW1","DRV_ONLY","OTHER_KW","DLOSS_KW","AC_RPM","AC_ON","PTC_ON","COOL_ACT","COOL_T1","COOL_T2","REGEN_LVL","DRIVE_MODE","MOTOR_NM",
   "U_AUTOLOCK","U_AUTOUNLOCK","U_HLDELAY","U_TURN1T","U_RWIPER","U_WCHG","U_ROA","U_RWINDOW","U_HBA","U_AMB_BRT","U_AMB_DIM",
@@ -372,7 +372,7 @@ static void flush_held(void);
 static int h3_seen, h3_armed, h3_heat, h3_ind = -1;
 static void pcst_3dh(const char *src){
   if (!h3_seen) return;
-  put(PCST, (h3_heat || h3_ind == 1) ? 2 : h3_armed ? 1 : 0, src); }
+  put(PCST, (h3_heat || h3_ind == 1) ? 2 : (h3_armed && car_ev6()) ? 1 : 0, src); }
 
 /* ---------------------------------------------------------------- the decoder
  * fam = family from the frames (optCanDB while no marker was seen). Each block below says which family it needs. */
@@ -587,9 +587,11 @@ static void decode_frame(int ifi, uint32_t id, int eff, const uint8_t *d, int le
     put(HEATW, B(2)*100, "3DH:25D"); put(BT_HEATER, B(2)*100, "3DH:25D");
     /* ultragain's issue (Kia EV6): d3 = battery heater energy sum x100 Wh (like the 2D 0x57E B7) */
     if (len >= 4) put(EHEAT, B(3)*100, "3DH:25D");
-    /* EV_BatteryConditioning = d5>>6 (AppNavi Gen3High handler + Fidel10 read the same bits): 2 = conditioning ARMED
-       (ultragain, EV6; next's build published it as PCST 2 = heating). Heating = d2 heater power > 0 (or 0x2AD below). */
-    if (len >= 6){ h3_seen = 1; h3_armed = (B(5)>>6) == 2; h3_heat = B(2) > 0; pcst_3dh("3DH:25D"); }
+    /* PCMODE = EV_BatteryConditioning (d5>>6). On the IONIQ 5 it is 2 the whole time, heater on or off (beckershoff 886c0da:
+       a ~4 kW factory-nav preconditioning recording and a 0 W drive both read 2), so PCST does not treat it as "armed" there
+       (pcst_3dh: heater power > 0 or the 0x2AD indicator; the d5>>6 armed bit is kept for the EV6 only, where ultragain saw it).
+       PCMODE stays as a raw key for scripts (the SCOURGE preconditioning sequence gates its mode-enable burst on it). */
+    if (len >= 6){ h3_seen = 1; h3_armed = (B(5)>>6) == 2; h3_heat = B(2) > 0; put(PCMODE, B(5)>>6, "3DH:25D"); pcst_3dh("3DH:25D"); }
     return;
   case 0x2AD: NEED(fam == 2); if (len < 2) return;           /* EVBattCondIndSta d1 b4-5 (Fidel10: 0x15 active); 1 = heating (ultragain) */
     h3_ind = (B(1)>>4)&3; put(PCIND, h3_ind, "3DH:2AD"); pcst_3dh("3DH:2AD"); return;
@@ -642,6 +644,12 @@ static void decode_frame(int ifi, uint32_t id, int eff, const uint8_t *d, int le
      a D-N-R shift, reversing and P). GEAR = that raw code (2D: 0x1AD's raw code); N Sound's prnd: 0 D, 1 P, 2 R, 3 N. */
   case 0x036: NEED(fam == 2); if (eff || len < 5) return; v = B(4);
     if (v == 0 || (v >= 5 && v <= 7)){ put(GEAR, v, "3DH:036"); F.prnd = v == 0 ? 1 : v == 5 ? 0 : v == 6 ? 3 : 2; F.ok_prnd = 1; }
+    /* B5 = accelerator pedal 0..254 (IONIQ 5 drive 20261218, beckershoff e6e94ba): 0 coasting/regen, up to 254,
+       leads drive power ~0.2 s. Fast feed in the Inster raw scale (0x200 B4, ~120 = full) for N Sound. */
+    if (len >= 6){ F.ap = (int)(B(5) * 120 / 254); F.ok_ap = 1; }
+    return;
+  case 0x066: NEED(fam == 2); if (len >= 4){ F.brk = (B(3) >> 5) & 1; F.ok_brk = 1; }  /* 3D-High brake: B3 bit5 = pedal
+       pressed (0x20/0x00), on change, explicit release frame (drive 20261218: 95 % of hard decelerations, 2 % coasting) */
     return;
   /* cheesedasher (Ioniq 5 AU, fw 240710; checked on his 2026-12-19 drive recording): 0x0A2 = the four wheel speeds, 16-bit
      little endian x0.03125 km/h (FL FR RL RR, the WHL_SPD11 layout), on change: ~20 Hz while the car moves, one all-zero
