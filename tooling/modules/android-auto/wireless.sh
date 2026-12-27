@@ -697,7 +697,7 @@ case "$got" in
       # a crash): the helper and the phone session died with it, and a hold kept alive after that showed "connected".
       # AA link stats (AA_LINK_DIAG=1): 1 s sampler into RAM (/tmp/.ndg_aa_stats.csv: epoch uptime rssi txpkts txfail rxpkts load1),
       # flushed to the stick every 60 s and at the end; the last sample is shown on the Android Auto page (/tmp/.ndg_aa_link.now).
-      echo $$ > /tmp/.ndg_aa_hold.pid; _hpid=$$
+      read -r _hpid _hx < /proc/self/stat; echo "$_hpid" > /tmp/.ndg_aa_hold.pid   # $$ in a subshell is the main script pid (it exits after finish)
       printf 'epoch uptime_s rssi_dbm tx_total_pkts tx_failures rx_data_pkts load1\n' >> "$OUT/aa_link_stats.csv" 2>/dev/null
       ( _sf=/tmp/.ndg_aa_stats.csv; _o=0; : > "$_sf"
         while [ -d "/proc/$P" ] && [ -d "/proc/$_hpid" ] && [ ! -f "$STOPF" ]; do
