@@ -155,7 +155,8 @@ Item {
     property real rgl: { var p = fp(); return (p && p.rgl >= 0) ? p.rgl : hv("REGEN_LVL") }
     property real tq: { var m = hv("MOTOR_NM"), p = fp(); return isNaN(m) ? NaN : (p ? p.tq : m) }
     Text { anchors.right: parent.right; y: 10; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 22
-           text: "Drive  " + pg.modeName(pg.hv("DRIVE_MODE")) + "  ·  regen " + pg.regenName(pg.rgl) + "  ·  " + (isNaN(pg.tq) ? "--" : pg.tq.toFixed(0)) + " Nm" }
+           text: "Drive  " + pg.modeName(pg.hv("DRIVE_MODE")) + "  ·  regen " + pg.regenName(pg.rgl) + "  ·  " + (isNaN(pg.tq) ? "--" : pg.tq.toFixed(0)) + " Nm"
+                 + (isNaN(pg.hv("MG1KW")) ? "" : "  ·  MG1 " + pg.hv("MG1KW").toFixed(0) + " kW  MG2 " + (isNaN(pg.hv("MG2KW")) ? "--" : pg.hv("MG2KW").toFixed(0)) + " kW") }
 
     // ---- row 1: SoC | power ----
     NdgCard {

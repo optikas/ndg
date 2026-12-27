@@ -2294,12 +2294,14 @@ static int pt_run(const char *reqf){
   char tok[48]; snprintf(tok,sizeof tok,"%s",q.tok);
   int rc=0, sent=0, need227=1, nupd=0, done=0, nre=0; unsigned lkm=0, lmn=0; uint8_t s8[8], d8[8];
   long wst=0, tre=-100000;   /* wall time of our last 0x227; last contradiction re-send (mono) */
-  /* 3D-High (E-GMP): the NDG frames do NOT arm the car by themselves - 0x227 status 2 (translated 0x0C7 FF 00 00 40 03)
-     starts conditioning only when the conditioning mode is already on (0x25D d5>>6 == 2). If PCMODE is not 2, send the
-     mode-enable burst first (the frames the SCOURGE sequence used: 0x0C7 F0 07 x3 + E0 07 x3 -> PCMODE 1->2) and wait for
-     PCMODE 2 + 3 s settle. 2026-12-27 car: NDG alone never heated with PCMODE=1; NDG with PCMODE already 2 heated in 67 s. */
+  /* 3D-High (E-GMP) + setting PRECOND_ARM=1 (default 0 = RESPECT the car's own "battery conditioning" EV setting):
+     the NDG frames do not arm the car by themselves - 0x227 status 2 (translated 0x0C7 FF 00 00 40 03) starts
+     conditioning only when the conditioning mode is already on (0x25D d5>>6 == 2). With PRECOND_ARM=1 and PCMODE not 2
+     send the mode-enable burst first (0x0C7 F0 07 x3 + E0 07 x3 -> PCMODE 1->2; this arms the car even when its own
+     setting is off), wait for PCMODE 2 + 3 s settle. 2026-12-27 car: the car's setting was OFF (PCMODE=1) and NDG alone
+     never heated; NDG with PCMODE already 2 heated in 67 s; the SCOURGE burst switched PCMODE 1->2 in 0.4 s. */
   { il_t ilx; interlock(&ilx);
-    if (ilx.car3d || ilx.pc3d){
+    if ((ilx.car3d || ilx.pc3d) && setting_int("PRECOND_ARM",0)==1){
       scstate_t st; sc_read(&st);
       if (!st.pcmode_ok || st.pcmode < 2){
         logf_("precond-timer: 3D-High conditioning mode off (PCMODE=%s%.0f, 0x25D d5>>6): mode-enable burst 0x0C7 F0 07 x3 + E0 07 x3 first",

@@ -150,7 +150,9 @@ enum { KW, LDCW, ACW, PTCW, CLIMW, DATCW, BATW, HEATW, SOC, DTE, DTEC, SPD, SPDU
        /* f: 3D-High charge-door state (beckershoff cad1471; Fidel10 car-validated on a 2021 Ioniq 5 Gen5W 260128) */
        CDOOR,
        /* g: battery state of health, % (IONIQ 5 only, 3DH 0x057; after addioCable dedca57). null until seen */
-       SOH, NFLD };
+       SOH,
+       /* g: 3D-High motor power split (IONIQ 5 AWD): MG1 0x253, MG2 0x2D8, signed 10-bit kW (KW stays their sum) */
+       MG1KW, MG2KW, NFLD };
 #define FIRST_NULLKEY BATT_KW
 static const char *fname[NFLD] = { "KW","LDCW","ACW","PTCW","CLIMW","DATCW","BATW","HEATW","SOC","DTE","DTEC",
   "SPD","SPDU","ODO","WFL","WFR","WRL","WRR","AMB","GEAR","SCUPOS","CHG","CHGQ","RTIME","RTIMEQ","TSOC","TSOCQ",
@@ -159,7 +161,7 @@ static const char *fname[NFLD] = { "KW","LDCW","ACW","PTCW","CLIMW","DATCW","BAT
   "KW1","DRV_ONLY","OTHER_KW","DLOSS_KW","AC_RPM","AC_ON","PTC_ON","COOL_ACT","COOL_T1","COOL_T2","REGEN_LVL","DRIVE_MODE","MOTOR_NM",
   "U_AUTOLOCK","U_AUTOUNLOCK","U_HLDELAY","U_TURN1T","U_RWIPER","U_WCHG","U_ROA","U_RWINDOW","U_HBA","U_AMB_BRT","U_AMB_DIM",
   "U_AMB_DM","U_PDW","U_RVM","U_CLU_WELSND","U_CLU_WIPER","U_CLU_ICY","U_CLU_DM","U_CLU_THEME","U_WASHREC","U_DEHUM","U_DEFOG",
-  "CDOOR","SOH" };
+  "CDOOR","SOH","MG1KW","MG2KW" };
 static double fv[NFLD]; static long ft[NFLD]; static const char *fsrc[NFLD]; static int fset[NFLD];
 static void put(int f, double v, const char *src){ fv[f]=v; ft[f]=now_ms(); fsrc[f]=src; fset[f]=1; }
 static int ok(int f){ return fset[f]; }
@@ -571,6 +573,7 @@ static void decode_frame(int ifi, uint32_t id, int eff, const uint8_t *d, int le
     v = B(5) + (B(6)&3)*256;
     if (v == 0x1ff) return;                                  /* slot: 0x1FF = invalid */
     mg[m] = s10(v); mgt[m] = now_ms();
+    put(m ? MG2KW : MG1KW, mg[m], "3DH:253+2D8");   /* split: MG1 (0x253) / MG2 (0x2D8), kW; KW below stays the sum */
     int s=0; for (int i=0;i<2;i++) if (mgt[i]>=0 && now_ms()-mgt[i] <= STALE_MS) s += mg[i];
     put(KW, s, "3DH:253+2D8");
     return; }
