@@ -581,14 +581,19 @@ if [ "$APS" = 1 ]; then
     _rs=$(grep '^root:' "$_pw" 2>/dev/null | cut -d: -f7)
     echo "  passwd $_pw root shell=$_rs valid=$_vs writable=$([ -w "$_pw" ] && echo yes || echo no) shells=$([ -f /etc/shells ] && tr '\n' ',' </etc/shells 2>/dev/null || echo ABSENT)" >>"$L"
     if [ -n "$_vs" ] && [ "$_rs" != "$_vs" ]; then
-      awk -F: -v vs="$_vs" 'BEGIN{OFS=":"} $1=="root"{$7=vs} {print}' "$_pw" > "$SSHD/passwd.new" 2>>"$L"
-      if [ -s "$SSHD/passwd.new" ] && awk -F: -v vs="$_vs" '$1=="root" && $7==vs{f=1} END{exit !f}' "$SSHD/passwd.new"; then
+      : > "$SSHD/passwd.new"
+      while IFS=: read -r _f1 _f2 _f3 _f4 _f5 _f6 _f7 _fx; do
+        [ -z "$_f1" ] && continue
+        if [ "$_f1" = root ]; then echo "$_f1:$_f2:$_f3:$_f4:$_f5:$_f6:$_vs" >> "$SSHD/passwd.new"
+        else echo "$_f1:$_f2:$_f3:$_f4:$_f5:$_f6:$_f7${_fx:+:$_fx}" >> "$SSHD/passwd.new"; fi
+      done < "$_pw" 2>>"$L"
+      if [ -s "$SSHD/passwd.new" ] && grep -q "^root:.*:$_vs\$" "$SSHD/passwd.new" 2>/dev/null; then
         if [ -w "$_pw" ]; then cp "$_pw" "$SSHD/passwd.bak" 2>/dev/null
           if cat "$SSHD/passwd.new" > "$_pw" 2>>"$L"; then mark "S5b root shell fixed: $_rs -> $_vs (RAM-only, $_pw)"
           else mark "S5b root shell NOT fixed: cannot write $_pw"; fi
         elif mount --bind "$SSHD/passwd.new" /etc/passwd 2>>"$L"; then : > "$SSHD/passwd.bound"; mark "S5b root shell fixed by passwd bind: $_rs -> $_vs"
         else mark "S5b root shell NOT fixed: $_pw not writable and bind failed"; fi
-      else mark "S5b root shell NOT fixed: awk rewrite failed (see log)"; fi
+      else mark "S5b root shell NOT fixed: passwd rewrite failed (see log)"; fi
     fi
     # teardown must also unmount the /bin/sh symlink dir? no: $SSHD is removed whole (ln -sf inside $SSHD)
     iptables -I INPUT 1 -i "$W0" -s 10.10.0.0/24 -d "$IP" -p tcp --dport 22 -j ACCEPT
