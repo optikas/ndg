@@ -97,7 +97,7 @@
      "verified": 0,
      "default": 1,
      "band_wh": [74000,81000],
-     "capacity_wh": 77400,
+     "capacity_wh": 68900,
      "nominal_wh": 77400,
      "mass_kg": 2200,
      "motor_w": 168000,
@@ -106,9 +106,9 @@
      "road_c": 0.40,
      "dc_peak_w": 235000,
      "obc_w": 10900,
-     "curve_ref_wh": 77400,
+     "curve_ref_wh": 68900,
      "curve_kw": [230,230,230,231,231,231,231,231,232,232,232,232,232,233,233,233,233,233,233,234,234,234,234,234,235,235,235,235,234,234,234,234,233,233,233,232,232,232,231,231,231,231,230,230,230,229,229,229,229,228,228,197,166,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,70,65,59,54,48,46,42,40,36,34,32,30,29,27,26,23,20,17,14,12],
-     "note": "Community calibration from Open-HMG/projection-ev-routing docs/ENERGY-MODEL.md and tools/build_ioniq5_model.py (commit f19967f): 77.4 kWh long-range reference, road load A=190 N / C=0.40 fitted on a 2023 Ioniq 5 RWD (highway logs), mass 2200 kg incl. driver/load, motor default RWD 168 kW. DC curve is the referenced 800 V curve resampled to 1% display-SoC steps (charger-side max power; 0.95 efficiency is the NDG default); curve peaks 235 kW, bulk plateau 135 kW, taper from 80%. OBC 10.9 kW. Unverified in NDG: AWD/other tires/ambient and a degraded pack differ; usable capacity should be measured for the individual car."
+     "note": "Community calibration from Open-HMG/projection-ev-routing docs/ENERGY-MODEL.md and tools/build_ioniq5_model.py (commit f19967f): 77.4 kWh long-range reference, road load A=190 N / C=0.40 fitted on a 2023 Ioniq 5 RWD (highway logs), mass 2200 kg incl. driver/load, motor default RWD 168 kW. DC curve is the referenced 800 V curve resampled to 1% display-SoC steps (charger-side max power; 0.95 efficiency is the NDG default); curve peaks 235 kW, bulk plateau 135 kW, taper from 80%. OBC 10.9 kW. Unverified in NDG: AWD/other tires/ambient and a degraded pack differ; usable capacity should be measured for the individual car. | Capacity measured on the user's EU 2023 IONIQ 5 AWD (Torque/InfluxDB, db opticdb, measurement IONIQ, 86,269 samples 2026-10-12..12-27): remaining_wh vs display SoC slope 689 Wh/% (100 % = 68,484 Wh) -> capacity_wh 68900, curve_ref_wh 68900 so the 235 kW DC peak is not rescaled; SoH 98.3 % (BMS 0x057; live mode nominal 77400 x 0.983 = 76,084 Wh is ~10 % above the measured usable energy - the label is the gross pack); winter (0-10 C) consumption 22.9 kWh/100 km (177 kWh over 775 km, power integral; Dec 24.4); standstill draw 0.7-1.3 kW at -5..+10 C; only short cold DC snippets (63-69 kW at 2-42 %) so the curve stays Open-HMG's; AC 9.8 kW; rpm rear/speed ~79 rpm/km/h."
     },
     {
      "id": "ioniq5-lr-72600",
@@ -117,7 +117,7 @@
      "verified": 0,
      "default": 0,
      "band_wh": [64001,73999],
-     "capacity_wh": 68900,
+     "capacity_wh": 68000,
      "nominal_wh": 72600,
      "mass_kg": 2050,
      "motor_w": 160000,
@@ -127,9 +127,9 @@
      "road_cold": {"a_n": 210.0, "c": 0.452, "full_c": 7, "none_c": 16},
      "dc_peak_w": 235000,
      "obc_w": 10900,
-     "curve_ref_wh": 68900,
+     "curve_ref_wh": 68000,
      "curve_kw": [230,230,230,231,231,231,231,231,232,232,232,232,232,233,233,233,233,233,233,234,234,234,234,234,235,235,235,235,234,234,234,234,233,233,233,232,232,232,231,231,231,231,230,230,230,229,229,229,229,228,228,197,166,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,135,70,65,59,54,48,46,42,40,36,34,32,30,29,27,26,23,20,17,14,12],
-     "note": "Community data from addioCable's IONIQ 5 72.6 kWh preset (ev.rs, commits 8ad89f1 and dedca57): 68.0 kWh per 100 displayed % (66-70 kWh from pack V x I and the energy counters over two drives of a MY22 car, 73 -> 39 %, 3-7 degC, state of health 94.5 %); road load A=173 N / B=1.75 / C=0.349, in the cold A=210 / C=0.452 (fitted to those two drives, 108 km; held below 3 degC, back to the common values by 16 degC). There the road load was fitted together with a drivetrain-loss table that NDG does not send, so consumption may read low here. Mass 2050 kg (addioCable's E-GMP figure), motor RWD 160 kW and OBC 10.9 kW from published specs. DC curve = the 800 V curve of the 77.4 kWh entry over this pack's energy, peak 235 kW as addioCable keeps it for this pack. Pick it with a battery size of 68000 or 72600 Wh (or EV_AA_CAR=ioniq5-lr-72600). Unverified in NDG. | Torque/InfluxDB measurement on an EU 2023 IONIQ 5 AWD (db opticdb, measurement IONIQ, 86,269 samples 2026-10-12..12-27): rem_wh vs display SoC slope 689 Wh/% (100 % = 68,484 Wh); SoH 98.3 % (BMS 0x057; nominal 72,600 x 0.983 = 71,366 = the live-mode estimate, ~3.5 % above the measured capacity); winter (0-10 C) trip consumption 22.9 kWh/100 km (177 kWh over 775 km, power integral; Dec 24.4); standstill draw 0.7-1.3 kW at -5..+10 C; short DC snippets only (63-69 kW at 2-42 %, December, cold) so the DC curve stays from the community preset; AC 9.8 kW."
+     "note": "Community data from addioCable's IONIQ 5 72.6 kWh preset (ev.rs, commits 8ad89f1 and dedca57): 68.0 kWh per 100 displayed % (66-70 kWh from pack V x I and the energy counters over two drives of a MY22 car, 73 -> 39 %, 3-7 degC, state of health 94.5 %); road load A=173 N / B=1.75 / C=0.349, in the cold A=210 / C=0.452 (fitted to those two drives, 108 km; held below 3 degC, back to the common values by 16 degC). There the road load was fitted together with a drivetrain-loss table that NDG does not send, so consumption may read low here. Mass 2050 kg (addioCable's E-GMP figure), motor RWD 160 kW and OBC 10.9 kW from published specs. DC curve = the 800 V curve of the 77.4 kWh entry over this pack's energy, peak 235 kW as addioCable keeps it for this pack. Pick it with a battery size of 68000 or 72600 Wh (or EV_AA_CAR=ioniq5-lr-72600). Unverified in NDG."
     }
    ]
   },

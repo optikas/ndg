@@ -149,8 +149,8 @@ run ne0 '' 'EV_AA_CAPACITY_WH=72600\n' 'CARTYPE=NE\n' <<EOC
 json $T/ne.json
 model 50 $T/n0.bin
 EOC
-[ "$(cat "$T/ne0.out")" = "cap=68900 cur=34450 car=ioniq5-lr-72600 curve=ioniq5-lr-72600" ] && [ "$(D "$T/n0.bin" "info[4], info[10], info[2], info[9], road, top")" = "(68900, 235000, 2050, 160000, [173.0, 1.75, 0.349], [1, 2, 4, 8])" ] \
-  && ok "battery size 72600 (the pack's label), Untested off: the 72.6 kWh variant, 68.9 kWh usable (Torque measurement), 235 kW, its road load; nothing live" || ko "n0 $(cat "$T/ne0.out") $(D "$T/n0.bin" "info, road, top")"
+[ "$(cat "$T/ne0.out")" = "cap=68000 cur=34000 car=ioniq5-lr-72600 curve=ioniq5-lr-72600" ] && [ "$(D "$T/n0.bin" "info[4], info[10], info[2], info[9], road, top")" = "(68000, 235000, 2050, 160000, [173.0, 1.75, 0.349], [1, 2, 4, 8])" ] \
+  && ok "battery size 72600 (the pack's label), Untested off: the 72.6 kWh variant, 68.0 kWh usable, 235 kW, its road load; nothing live" || ko "n0 $(cat "$T/ne0.out") $(D "$T/n0.bin" "info, road, top")"
 run ne1 'TRY_UNTESTED=1\n' 'EV_AA_CAPACITY_WH=72600\n' 'CARTYPE=NE\n' <<EOC
 json $T/ne.json
 model 50 $T/n1.bin
@@ -186,8 +186,8 @@ run ne5 '' 'EV_AA_CAPACITY_WH=77400\n' 'CARTYPE=NE\n' <<EOC
 json $T/ne.json
 model 50 $T/n7.bin
 EOC
-[ "$(cat "$T/ne5.out")|$(D "$T/n7.bin" "info[4], info[7], top")" = "cap=77400 cur=38700 car=ioniq5-lr-77400 curve=ioniq5-lr-77400|(77400, 15.0, [1, 2, 4, 8])" ] \
-  && ok "Untested off: 77.4 kWh stays 77400 Wh with the fixed 15 C" || ko "n7 $(cat "$T/ne5.out") $(D "$T/n7.bin" "info, top")"
+[ "$(cat "$T/ne5.out")|$(D "$T/n7.bin" "info[4], info[7], top")" = "cap=68900 cur=34450 car=ioniq5-lr-77400 curve=ioniq5-lr-77400|(68900, 15.0, [1, 2, 4, 8])" ] \
+  && ok "Untested off: 77.4 kWh label uses the measured 68900 Wh, fixed 15 C" || ko "n7 $(cat "$T/ne5.out") $(D "$T/n7.bin" "info, top")"
 
 echo "== $pass passed, $fail failed =="
 [ $fail = 0 ]
