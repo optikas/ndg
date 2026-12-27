@@ -104,9 +104,10 @@ Item {
     property int pMin: setting("PRECOND_MIN", 15)
     property int pKm: setting("PRECOND_KM", 0)
     property int pConn: setting("PRECOND_CONN", 3)
-    // sequence of the running timer: /tmp/.ndg_ptimer.req = "conn min km token seq" (0 = NDG 0x227/0x558, 1 = SCOURGE 0x0C7/0x4ED)
+    // sequence of the running timer: /tmp/.ndg_ptimer.req = "conn min km token seq" (0 = NDG 0x227/0x558, 1 = SCOURGE)
     property int hubSeq: 0
-    // the two Start buttons: pick PRECOND_SEQ then start (the pick file's atime is what precond/start.sh reads via pc_pick)
+    // ONE Start button (2026-12-27): the NDG sequence; on 3D-High (E-GMP) it sends the mode-enable burst itself when the
+    // car's conditioning mode is off, so there is no separate SCOURGE button any more
     function startSeq(v) {
         var o = {}; for (var k in pg.set) o[k] = pg.set[k]; o.PRECOND_SEQ = v; pg.set = o; pg.hold("PRECOND_SEQ", v)
         readTo("/tmp/.ndg_tap/aa/PRECOND_SEQ_" + v, function(t) {
@@ -144,13 +145,9 @@ Item {
                 Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 18
                        text: pg.running ? ("of " + Math.round(pg.totS / 60) + " min") : (pg.mapsOn ? "to the charger (Maps)" : (pg.carOwn ? "by the car" : pg.pMin + " min planned")) } } }
         Row { x: 0; y: 340; spacing: 8
-            Rectangle { width: 150; height: 52; radius: 26; color: goMa.pressed ? "#2E5E3A" : "#1F3626"; border.color: "#4CAF62"
-                Text { anchors.centerIn: parent; text: pg.running && pg.hubSeq === 0 ? "Update" : "Start"; color: "#E6F4EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+            Rectangle { width: 170; height: 52; radius: 26; color: goMa.pressed ? "#2E5E3A" : "#1F3626"; border.color: "#4CAF62"
+                Text { anchors.centerIn: parent; text: pg.running ? "Update" : "Start"; color: "#E6F4EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
                 MouseArea { id: goMa; anchors.fill: parent; onClicked: pg.startSeq(0) } }
-            // SCOURGE sequence (3D-High only): 0x0C7 bursts + 0x4ED 16 km / 20 min at 5 Hz, as hkg_SCOURGE packages/battery
-            Rectangle { width: 200; height: 52; radius: 26; color: scMa.pressed ? "#2E5E3A" : "#1F3626"; border.color: "#4CAF62"
-                Text { anchors.centerIn: parent; text: pg.running && pg.hubSeq === 1 ? "Update SCOURGE" : "Start SCOURGE"; color: "#E6F4EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
-                MouseArea { id: scMa; anchors.fill: parent; onClicked: pg.startSeq(1) } }
             // Stop: this page's timer; else Google Maps' preconditioning (for this route); Resume undoes that
             Rectangle { property bool resume: !pg.running && pg.mapsStopped
                         width: 140; height: 52; radius: 26; color: resume ? (stMa.pressed ? "#2E5E3A" : "#1F3626") : (stMa.pressed ? "#5A2A26" : "#3A1E1E")
