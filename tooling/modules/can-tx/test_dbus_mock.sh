@@ -39,6 +39,11 @@ class Can(dbus.service.Object):
         pid = int(bus.get_object("org.freedesktop.DBus","/org/freedesktop/DBus").GetConnectionUnixProcessID(sender, dbus_interface="org.freedesktop.DBus"))
         exe = os.path.basename(os.path.realpath("/proc/%d/exe" % pid))
         out.write("TP %s | %s\n" % (" ".join("%02X" % b for b in ay), "got binary_list and insert - %s" % exe if exe in ALLOW else "Dose not listed in binary_list : %s" % exe))
+    @dbus.service.method("com.lge.car.micom.can", in_signature="ay", out_signature="", sender_keyword="sender")
+    def AskCANMMCANMicomReq(self, ay, sender=None):
+        pid = int(bus.get_object("org.freedesktop.DBus","/org/freedesktop/DBus").GetConnectionUnixProcessID(sender, dbus_interface="org.freedesktop.DBus"))
+        exe = os.path.basename(os.path.realpath("/proc/%d/exe" % pid))
+        out.write("ASK %s | %s\n" % (" ".join("%02X" % b for b in ay), "got binary_list and insert - %s" % exe if exe in ALLOW else "Dose not listed in binary_list : %s" % exe))
 name = dbus.service.BusName("com.lge.car.micom", bus)
 Can(bus, "/Can")
 GLib.MainLoop().run()
@@ -83,6 +88,14 @@ grep -q '^04 E8 08 51 00 00 00 2A 00 01 00 | got' "$T/calls.txt" && grep -q '^04
 [ $r3 = 3 ] && ! grep -q '^04 A2' "$T/calls.txt" && ok "0x4A2 refused locally, never reached the bus" || ko "0x4A2 r=$r3"
 grep -q 'Dose not listed in binary_list : dbus-send' "$T/calls.txt" && ok "same binary named dbus-send is rejected by the (mock) allowlist -> the CANService name is what matters" || ko "name check"
 grep -q 'SENT id=0x4E8 \[51 00 00 00 2A 00 01 00\] cluster 42.5 u1 f1 #1 -> D-Bus method_return' "$T/tx.log" && ok "USB log line: $(grep -m1 'SENT id=0x4E8' "$T/tx.log" | cut -c1-170)" || ko "log $(head -3 "$T/tx.log")"
+# cached: micom cached M-CAN replay -> AskCANMMCANMicomReq 0x25D, 0x2AD; nothing sent via SetCANMicomRecv, no TX lock
+: > "$T/calls.txt"
+NDG_CACHED_N=2 "$T/x/CANService" --log "$T/tx.log" cached > "$T/o1c" 2>&1; r1c=$?
+sleep 0.3
+grep -q '^ASK 02 5D 08 00 00 00 00 00 00 00 00 | got binary_list and insert - CANService' "$T/calls.txt" \
+  && grep -q '^ASK 02 AD 08 00 00 00 00 00 00 00 00 | got binary_list and insert - CANService' "$T/calls.txt" \
+  && ! grep -qE '^(02 5D|02 AD|00 C7|04 E8)' "$T/calls.txt" && [ "$r1c" = 0 ] \
+  && ok "cached: AskCANMMCANMicomReq 0x25D + 0x2AD reached the micom, no CAN frame sent, rc 0" || ko "cached rc=$r1c $(cat "$T/o1c") $(head -3 "$T/calls.txt")"
 python3 -I -c "import json;j=json.load(open('/tmp/.ndg_cantx.json'));print('    status json:',j['mode'],j['state'],len(j['last']),'lines')" && ok "status JSON for the hub page written" || ko "status json"
 # single sender + SIGTERM -> CLEAR (what the STOP-ALL tap does to a running hold)
 : > "$T/calls.txt"

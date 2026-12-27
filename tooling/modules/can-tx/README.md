@@ -15,6 +15,12 @@ Taps: `50`-`54` Inster nav/precond, `57` stop all, `58` follower start/stop, `59
 The binary's sha256 is pinned in `../aa-cluster-tbt/_cantx.sh` and `../precond/_precond.sh`; a different binary is refused.
 The follower `58` and `aa-cluster-tbt/_cantx.sh` moved to `../aa-cluster-tbt/` on, so release ships turn-by-turn without this page. Channel locks: see that README.
 
+**Micom cached M-CAN replay (`cached`, setting `MICOM_CACHE`):** on 3D-High (optCanDB=2) cars 0x25D (battery
+conditioning + heater power) and 0x2AD (preconditioning indicator) are not broadcast; payload.sh starts
+`cached-keepalive.sh` -> `CANService cached`: every second `AskCANMMCANMicomReq` for 0x25D and 0x2AD (read-only: the
+micom re-plays its cached copy on the bus; no CAN frame from us, no TX lock). The same call hkg_SCOURGE's
+power-telemetry daemon makes on an IONIQ 5 260128. Feeds `HEATW`, `PCMODE`, `PCST`, `PCIND` in ndg_canrx.
+
 **Approvals:** AGENTS.md CAN rule (scope, IDs, driving exceptions). **Tests:** `test_cantx.sh` (182),
 `test_dbus_mock.sh` (36), the audit in `build_cantx.sh`. Docs: `features/can-tx/INSTER-TX.md`.
 

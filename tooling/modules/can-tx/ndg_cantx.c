@@ -2394,13 +2394,53 @@ static int newest(const char *dir, const char *pfx, char *out, size_t on){
 static long num(const char *s, int base, int *ok){ char *e; errno=0; long v=strtol(s,&e,base); *ok=(e!=s && !*e && !errno); return v; }
 
 static void on_sig(int s){ (void)s; g_stop=1; }
+/* -------- micom cached M-CAN replay (AskCANMMCANMicomReq) --------------------------------
+ * 3D-High (E-GMP) cars do not broadcast 0x25D (battery conditioning + heater power) and 0x2AD (preconditioning
+ * indicator). The micom keeps a cached copy and re-plays it on the bus when asked with AskCANMMCANMicomReq
+ * (array: id_hi, id_lo, DLC 8, 0...); hkg_SCOURGE packages/power-telemetry polls the same way on a 260128 car.
+ * Read-only: we send no CAN frame and take no TX lock. --dry-run logs the would-be calls (NDG_CACHED_N limits the count). */
+static int cached_run(int every_s, int for_s){
+  static const uint16_t ids[] = { 0x25D, 0x2AD };
+  const int n = (int)(sizeof(ids)/sizeof(ids[0]));
+  int limit = 0; { const char *e = getenv("NDG_CACHED_N"); if (e && atoi(e) > 0) limit = atoi(e); }
+  if (dry && !limit) limit = 4;
+  char err[128] = "";
+  if (!dry && dbus_open(err, sizeof err) < 0){ logf_("cached: D-Bus: %s", err); return 7; }
+  long end = for_s > 0 ? mono_ms() + (long)for_s*1000L : 0;
+  int done = 0, rc = 0, fails = 0; unsigned k = 0;
+  while (!g_stop){
+    uint16_t id = ids[k++ % n];
+    uint8_t ay[11] = { (uint8_t)(id>>8), (uint8_t)id, 0x08, 0,0,0,0,0,0,0,0 };
+    if (dry){
+      logf_("DRYRUN would send AskCANMMCANMicomReq ay=[%02X %02X 08 %02X %02X %02X %02X %02X %02X %02X %02X] id=0x%03X cached M-CAN replay (read-only)",
+            ay[0],ay[1],ay[3],ay[4],ay[5],ay[6],ay[7],ay[8],ay[9],ay[10],id);
+    } else {
+      uint32_t s = send_call("com.lge.car.micom", "/Can", "com.lge.car.micom.can", "AskCANMMCANMicomReq", ay, sizeof ay);
+      if (!s){ logf_("cached: D-Bus write failed"); rc = 7; break; }
+      int r = wait_reply(s, err, sizeof err, 300);
+      if (r != 0){ fails++;
+        if (fails <= 3 || fails % 100 == 0) logf_("cached: AskCANMMCANMicomReq id=0x%03X %s%s", id, r < 0 ? "no reply in 300 ms" : "error: ", r < 0 ? "" : err);
+        if (fails == 5){ logf_("cached: 5 failed requests - giving up (the micom does not answer AskCANMMCANMicomReq on this build)"); rc = 7; break; }
+      } else fails = 0;
+    }
+    if (++done == limit) break;
+    long w = dry ? mono_ms() : mono_ms() + (long)every_s*1000L;
+    if (end && w > end) w = end;
+    while (!g_stop && mono_ms() < w) sleep_ms(50);
+    if (end && mono_ms() >= end) break;
+  }
+  if (!dry && rc == 0) logf_("cached: %d AskCANMMCANMicomReq calls, %d fail(s) total", done, fails);
+  return rc;
+}
+
 static int usage(void){ fprintf(stderr,"usage: CANService [--dry-run] [--log F] [--status F] [--rate HZ] send <id> <b0..b7> | cluster <value> <tenths> <unit> <flag> [--hold S] |\n"
   "       countdown <from_s> <unit> <flag> | cluster-clear | stop-all | check | watch <secs> | cluster-params <dir> [--hold S]\n"
   "       Inster: nav|nav-demo <man0-9> <meters> <street0-3> <eta_off_min> <dest_m> <destname0-2> [--hold S] | nav-params|nav-demo-params <dir> | nav-clear\n"
   "               precond <status1|2> <conn0-3> <km> <min> <period_s> <dur_s> [status_resend_s] | precond-params <dir> | precond-stop\n"
                   "               precond-timer <reqfile: conn min km token>\n"
   "               nav-follow [--for S]   (AA turn-by-turn -> cluster; FOLLOW interlock)   |   --dry-run nav-follow-probe <id> <b0..b7>\n"
-  "               lanes <aa-lanes e.g. 2*|1|1> <meters> [--hold S] (parked)  |  lane-build <aa-lanes>  |  --dry-run lane-probe <tpid> <81 bytes>\n"); return 2; }
+  "               lanes <aa-lanes e.g. 2*|1|1> <meters> [--hold S] (parked)  |  lane-build <aa-lanes>  |  --dry-run lane-probe <tpid> <81 bytes>\n"
+  "               cached [--for S]  (micom cached M-CAN replay 0x25D + 0x2AD, read-only, no TX, no lock)\n"); return 2; }
 
 int main(int argc, char **argv){
   t_start=mono_ms(); int i=1, hold=-1;
@@ -2434,6 +2474,8 @@ int main(int argc, char **argv){
     snprintf(g_state,sizeof g_state,"check: %s",il.ok?"PARKED":"NOT PARKED"); write_status(il.why);
     return il.ok?0:4; }
   if (!strcmp(m,"watch")){ if (na<1) return usage(); return watch(atoi(a[0])>600?600:atoi(a[0])); }
+  /* cached: micom cached M-CAN replay (0x25D, 0x2AD) - read-only, no TX, no lock (3D-High cars do not broadcast them) */
+  if (!strcmp(m,"cached")){ if (na!=0) return usage(); return cached_run(1, for_s); }
   /* nav-follow takes the exclusive TX lock itself, only while it shows guidance (idle = no lock, no TX) */
   if (!strcmp(m,"nav-follow")){ if (na!=0) return usage(); int rc=nav_follow(for_s); if (dfd>=0) close(dfd); return rc; }
   /* precond-timer takes only the PC channel lock itself (runs alongside nav-follow's cluster guidance) */
