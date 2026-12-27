@@ -115,6 +115,13 @@ rc=$(run parked check); [ "$rc" = 0 ] && grep -q "PARKED" "$T/out" && ok "check 
 rc=$(NDG_CANALL=$T/parked_all.json NDG_CANJSON=$T/parked_can.json "$S" check >"$T/out" 2>&1; echo $?)
 grep -q "/tmp/.ndg_can" "$T/out" && ok "NDG_CAN* override ignored outside --dry-run (reads /tmp paths)" || { [ -f /tmp/.ndg_can.json ] && echo "  SKIP  override test (host has /tmp/.ndg_can.json)" || ko "override honoured outside dry-run: $(cat "$T/out")"; }
 
+echo "== 3f. micom cached M-CAN replay (cached: read-only, no TX, no lock) =="
+NDG_CACHED_N=3 "$S" --dry-run cached > "$T/out" 2>&1; rc=$?
+grep -q 'DRYRUN would send AskCANMMCANMicomReq ay=\[02 5D 08 00 00 00 00 00 00 00 00\] id=0x25D' "$T/out" \
+  && grep -q 'DRYRUN would send AskCANMMCANMicomReq ay=\[02 AD 08 00 00 00 00 00 00 00 00\] id=0x2AD' "$T/out" \
+  && [ "$(grep -c AskCANMMCANMicomReq "$T/out")" = 3 ] && ! grep -q SetCANMicomRecv "$T/out" \
+  && ok "cached: 0x25D then 0x2AD, 3 requests (AskCANMMCANMicomReq only, no SetCANMicomRecv, rc=$rc)" || ko "cached rc=$rc $(head -4 "$T/out")"
+
 echo "== 4. exact dry-run bytes =="
 rc=$(run parked_i5 cluster-clear); [ "$(grep -c 'ay=\[04 E8 08 00 00 00 00 00 00 0F 00\]' "$T/out")" = 2 ] && ok "cluster-clear = 2x 04 E8 08 00 00 00 00 00 00 0F 00" || ko "clear $(cat "$T/out")"
 rc=$(run parked_i5 cluster 235 5 1 1 --hold 1); grep -o 'ay=\[[0-9A-F ]*\]' "$T/out" | sort | uniq -c > "$T/b"

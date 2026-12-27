@@ -8,7 +8,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 [ -n "${NDG_LOG_RAW:-}" ] || NDG_LOG_RAW=$(sed -n 's/^LOG_RAW=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1); export NDG_LOG_RAW
 NDG_DIR="${NDG_DIR:-$(cd "$(dirname "$0")" && pwd)}"; NDG_CODE="$(cd "$NDG_DIR/../.." && pwd)" # code (RAM copy since)
 USB_ROOT="${USB_ROOT:-$(cat /tmp/.ndg_stick_dir 2>/dev/null)}"; [ -n "$USB_ROOT" ] || USB_ROOT="$NDG_CODE"   # the stick (the frame log)
-EXP_CANSERVICE=df82d400623bc26e1f792b140fec510bae5f6dcfa8fd7f008c2b50ecfb7cd766   # rewritten by build_cantx.sh
+EXP_CANSERVICE=8f60d541e7fb5759d241731a894a022fa9a3db4d156cf973f970a581f77d18fa   # rewritten by build_cantx.sh
 PARAMDIR=/tmp/.ndg_tap/cantx          # page -> tap parameters (atime channel; inside the strictatime tap tmpfs)
 HOLDPID=/tmp/.ndg_cantx.hold.pid; WATCHPID=/tmp/.ndg_cantx.watch.pid
 ts(){ date +%H:%M:%S 2>/dev/null || cut -d. -f1 /proc/uptime; }

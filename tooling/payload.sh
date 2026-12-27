@@ -532,6 +532,14 @@ if [ -x "$W/ndg_canrx" ]; then
     echo "  recording: expect ~48 MB/h; stick free ${_fk:-?} KB -> ~$(( ${_fk:-0} / 1024 / 48 )) h; ndg_canrx logs the measured rate to canrx.log every 10 min" >>"$L"; fi
   stamp "CAN decoder started"
 else echo "CAN decoder: bin/ndg_canrx missing" >>"$L"; fi
+# MICOM CACHED M-CAN REPLAY (3D-High / optCanDB=2, read-only): 0x25D (battery conditioning + heater power) and 0x2AD
+# (preconditioning indicator) are not broadcast on E-GMP cars; the micom re-plays its cached copy on AskCANMMCANMicomReq
+# (hkg_SCOURGE's power-telemetry polls the same). CANService cached sends NO CAN frame and takes NO TX lock.
+_MC=$(setv MICOM_CACHE); case "$_MC" in 0|1) ;; *) _MC=1;; esac
+if [ "$_MC" = 1 ] && [ "${_cdb:-}" = 2 ] && [ -f "$CODE/modules/can-tx/cached-keepalive.sh" ]; then
+  sh "$CODE/modules/can-tx/cached-keepalive.sh" >>"$OUT/canrx.log" 2>&1 </dev/null &
+  echo "micom cached replay (0x25D/0x2AD, read-only) pid=$! log -> canrx.log" >>"$L"
+else echo "micom cached replay: off (MICOM_CACHE=$_MC, optCanDB=${_cdb:-?})" >>"$L"; fi
 rm -f /tmp/.ndg_cantx.logpath   # every plug: a new CAN TX log in this plug's folder
 
 # ============================================================ 5. ANDROID AUTO ARMING (deadline: before the phone connects)
