@@ -569,15 +569,20 @@ if [ "$APS" = 1 ]; then
       mount --bind "$SSHD/shells" /etc/shells 2>>"$L" && : > "$SSHD/shells.bound" && echo "  /etc/shells bound (+$RSH, RAM-only)" >>"$L"; fi
     # dropbear starts the user's shell from /etc/passwd; on this car root's shell is a nologin ("This account is currently not available.").
     # Rewrite it in RAM to the first shell from /etc/shells (passwd is /tmp/passwd on the car, reverts on reboot); like the home SSH does.
+    # Rewrite with awk (toybox sed on the car may lack \{n\} intervals): rewrite to a temp file in RAM, verify it has the new shell, then copy/bind.
     _pw=$(readlink -f /etc/passwd 2>/dev/null); [ -z "$_pw" ] && _pw=/etc/passwd
     _rs=$(grep '^root:' "$_pw" 2>/dev/null | cut -d: -f7)
     _vs=$(grep -m1 -E '^/[^#]*sh$' /etc/shells 2>/dev/null); [ -z "$_vs" ] && _vs=$(grep -m1 -E '^/' /etc/shells 2>/dev/null); [ -z "$_vs" ] && _vs=/bin/sh
+    echo "  passwd $_pw root shell=$_rs valid=$_vs writable=$([ -w "$_pw" ] && echo yes || echo no) shells=$([ -f /etc/shells ] && tr '\n' ',' </etc/shells 2>/dev/null || echo ABSENT)" >>"$L"
     case "$_rs" in ""|*nologin*|*false*|*noshell*)
-      if [ -w "$_pw" ]; then cp "$_pw" "$SSHD/passwd.bak" 2>/dev/null
-        sed -i "s#^\(root\(:[^:]*\)\{5\}:\)[^:]*#\1$_vs#" "$_pw" 2>/dev/null
-        mark "S5b root shell fixed: $_rs -> $_vs (RAM-only, /etc/passwd)"
-      else cp "$_pw" "$SSHD/passwd" 2>/dev/null && sed -i "s#^\(root\(:[^:]*\)\{5\}:\)[^:]*#\1$_vs#" "$SSHD/passwd" && mount --bind "$SSHD/passwd" /etc/passwd && : > "$SSHD/passwd.bound" && mark "S5b root shell fixed by /etc/passwd bind: $_rs -> $_vs"
-      fi ;;
+      awk -F: -v vs="$_vs" 'BEGIN{OFS=":"} $1=="root"{$7=vs} {print}' "$_pw" > "$SSHD/passwd.new" 2>>"$L"
+      if [ -s "$SSHD/passwd.new" ] && grep -q "^root:.*:$_vs\$" "$SSHD/passwd.new" 2>/dev/null; then
+        if [ -w "$_pw" ]; then cp "$_pw" "$SSHD/passwd.bak" 2>/dev/null
+          if cat "$SSHD/passwd.new" > "$_pw" 2>>"$L"; then mark "S5b root shell fixed: $_rs -> $_vs (RAM-only, $_pw)"
+          else mark "S5b root shell NOT fixed: cannot write $_pw"; fi
+        elif mount --bind "$SSHD/passwd.new" /etc/passwd 2>>"$L"; then : > "$SSHD/passwd.bound"; mark "S5b root shell fixed by passwd bind: $_rs -> $_vs"
+        else mark "S5b root shell NOT fixed: $_pw not writable and bind failed"; fi
+      else mark "S5b root shell NOT fixed: awk rewrite failed (see log)"; fi ;;
     esac
     iptables -I INPUT 1 -i "$W0" -s 10.10.0.0/24 -d "$IP" -p tcp --dport 22 -j ACCEPT
     "$SSHD/dropbear" -D "$SSHD/.ssh" -r "$SSHD/hostkey" -p "$IP:22" -s -g -E -P "$SSHD/pid" >>"$L" 2>&1 & sleep 1
