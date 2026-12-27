@@ -2197,11 +2197,12 @@ static int sc_burst(int kind, const char *what, int need_fresh){
   for (int i=0;i<3;i++){ int rc=tx3g(0x0C7,a,what,need_fresh); if (rc) return rc; }
   for (int i=0;i<3;i++){ int rc=tx3g(0x0C7,SC_MODE2,what,need_fresh); if (rc) return rc; }
   return 0; }
-typedef struct { int pcst_ok; double pcst; int tmin_ok; double tmin; int gear_ok; double gear; } scstate_t;
+typedef struct { int pcst_ok; double pcst; int pcmode_ok; double pcmode; int tmin_ok; double tmin; int gear_ok; double gear; } scstate_t;
 static void sc_read(scstate_t *s){
   memset(s,0,sizeof *s); const char *pj=P_CANJSON; if (dry && getenv("NDG_CANJSON")) pj=getenv("NDG_CANJSON");
   long aj=-1; char *j=slurp(pj,&aj); if (!j) return; double v;
   if (jok(j,"PCST") && jnum(j,"PCST",&v)){ s->pcst_ok=1; s->pcst=v; }
+  if (jok(j,"PCMODE") && jnum(j,"PCMODE",&v)){ s->pcmode_ok=1; s->pcmode=v; }   /* 0x25D d5>>6: 2 = conditioning mode on */
   if (jok(j,"BT_MIN") && jnum(j,"BT_MIN",&v)){ s->tmin_ok=1; s->tmin=v; }
   if (jok(j,"GEAR") && jnum(j,"GEAR",&v)){ s->gear_ok=1; s->gear=v; }
   free(j); }
@@ -2213,7 +2214,8 @@ static int pt_scourge(const char *reqf, ptreq_t *q0, const char *ppf){
   char tok[48]; snprintf(tok,sizeof tok,"%s",q0->tok);
   scstate_t st; sc_read(&st);
   logf_("precond-timer(SCOURGE): %ld km in %ld min, E-GMP sequence: 0x4ED [00 00 00 00 00 10 A0 00] at 5 Hz + 0x0C7 bursts (40 ms); request re-read every 1 s",q0->km,q0->mn);
-  logf_("scourge: PCST=%s%.0f (0 idle/conditioning off, 1 armed, 2 heating), BT_MIN=%s%.0f, gear=%s%.0f",st.pcst_ok?"":"?",st.pcst_ok?st.pcst:0,
+  logf_("scourge: PCST=%s%.0f (0 idle, 1 armed, 2 heating), PCMODE=%s%.0f (0x25D d5>>6, 2 = conditioning mode on), BT_MIN=%s%.0f, gear=%s%.0f",
+        st.pcst_ok?"":"?",st.pcst_ok?st.pcst:0,st.pcmode_ok?"":"?",st.pcmode_ok?st.pcmode:0,
         st.tmin_ok?"":"?",st.tmin_ok?st.tmin:0,st.gear_ok?"":"?",st.gear_ok?st.gear:0);
   if (st.tmin_ok && st.tmin > 21.0){ logf_("REFUSED precond-timer(SCOURGE): battery already warm (min cell %.1f C > 21 C) - no preheat needed",st.tmin);
     write_status("REFUSED: battery already warm (min cell > 21 C)"); return 4; }
@@ -2222,13 +2224,13 @@ static int pt_scourge(const char *reqf, ptreq_t *q0, const char *ppf){
   if (!st.gear_ok) logf_("scourge: WARNING gear (0x036) not decoded yet - not gating on READY");
   int rc=0, sent=0, attempt=0, done=0, nupd=0, heating=0, armed_logged=0;
   long ldt=-1000000, next_retry=0;
-  if (st.pcst_ok && st.pcst < 1){
-    logf_("scourge: conditioning mode off (PCST=0): mode-enable burst 0x0C7 F0 07 x3 + E0 07 x3");
+  if (st.pcmode_ok && st.pcmode == 1){
+    logf_("scourge: conditioning mode off (PCMODE=1, 0x25D d5>>6): mode-enable burst 0x0C7 F0 07 x3 + E0 07 x3");
     if ((rc=sc_burst(0,"scourge mode-enable burst 0x0C7",1))) goto fin;
     sent=1;
     long w=mono_ms()+2000; int ok=0;
-    while (!g_stop && mono_ms()<w){ sleep_ms(100); sc_read(&st); if (st.pcst_ok && st.pcst>=1){ ok=1; break; } }
-    if (ok) logf_("scourge: conditioning mode confirmed (PCST=%.0f), 3 s settle",st.pcst);
+    while (!g_stop && mono_ms()<w){ sleep_ms(100); sc_read(&st); if (st.pcmode_ok && st.pcmode >= 2){ ok=1; break; } }
+    if (ok) logf_("scourge: conditioning mode confirmed (PCMODE=%.0f), 3 s settle",st.pcmode);
     else logf_("scourge: conditioning mode not confirmed in 2 s - continuing with the start burst anyway (as SCOURGE)");
     for (int i=0;i<30 && !g_stop;i++) sleep_ms(100);
   }
