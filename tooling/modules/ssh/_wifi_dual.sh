@@ -64,6 +64,14 @@ fail_dump(){
   } 2>&1 | ndg_scrub > "$OUT/wifi-dual-fail.log"; sync 2>/dev/null
   say "details: $OUT/wifi-dual-fail.log"; }
 
+idle(){  # only make sure the second interface exists (managed, up): WIFI_DUAL=1 must NOT join a network by itself
+  if [ ! -d "/sys/class/net/$I" ]; then
+    if_add || { say "idle: adding $I failed"; return 1; }
+    ip link set "$I" up 2>>"$LOGF"
+    say "$I created (type $(type_of $I)) - idle, no association (press Second link to join)"
+  fi
+  return 0; }
+
 up(){
   creds || return 1
   # already serving? (the supervisor calls this every few seconds)
@@ -131,9 +139,9 @@ down(){
     while "$IPT" -D INPUT -i "$I" -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null; do :; done
     while "$IPT" -D INPUT -i "$I" -p icmp --icmp-type echo-request -j ACCEPT 2>/dev/null; do :; done
   fi
-  [ -d "/sys/class/net/$I" ] && { ip addr flush dev "$I" 2>/dev/null; ip link set "$I" down 2>/dev/null; iw dev "$I" del 2>>"$LOGF"; }
+  [ -d "/sys/class/net/$I" ] && { ip addr flush dev "$I" 2>/dev/null; ip link set "$I" up 2>/dev/null; }   # keep it idle (managed, no IP): the AP fix needs wlan1 to exist
   rm -f "$WPACONF" "$DHCONF" /tmp/.ndg_dual_wpa.pid "$SSHPID"
-  say "second link down ($I removed)"
+  say "second link disconnected ($I left idle, managed, no IP)"
 }
 
 status(){
@@ -151,7 +159,7 @@ watch(){
   if [ -n "$_o" ] && [ "$_o" != $$ ] && [ -d "/proc/$_o" ] && { tr '\0' ' ' <"/proc/$_o/cmdline"; } 2>/dev/null | grep -q '_wifi_dual.sh watch'; then
     say "supervisor already running (pid $_o)"; return 0; fi
   echo $$ > "$pidf"
-  say "supervisor start (pid $$): keep $I on the home network while $W0 is the hotspot"
+  say "supervisor start (pid $$): keep $I present (idle, no auto-join) while $W0 is the hotspot"
   fails=0; seen=0; waited=0; settle=-1
   while :; do
     if [ -f "$AA_STOPF" ] && [ $seen = 1 ]; then
@@ -165,7 +173,7 @@ watch(){
         if [ $settle -gt 0 ]; then settle=$((settle-5))
         elif [ -d "/sys/class/net/$I" ] && [ -n "$(ip4 $I)" ]; then :
         else
-          if up; then fails=0
+          if idle; then fails=0
           else
             fails=$((fails+1))
             [ $fails -ge 5 ] && { say "giving up after 5 failed attempts (home network out of range, or the driver refuses $I); Home Wi-Fi + SSH still works"; break; }
@@ -186,7 +194,7 @@ case "${1:-status}" in
   status) status ;;
   up|down|watch|toggle) [ "$(sed -n 's/^DEBUG_TOOLS=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)" = 1 ] || [ "$1" = down ] || {
             say "REFUSED: developer tools are off (NDG Settings > Developer tools)"; finish 2; }
-          case "$1" in up) up;; down) down;; watch) watch;; toggle) if [ -d "/sys/class/net/$I" ]; then down; else up; fi;; esac
+          case "$1" in up) up;; down) down;; watch) watch;; toggle) if [ -d "/sys/class/net/$I" ] && [ "$(wstate wpa_state)" = COMPLETED ]; then down; else up; fi;; esac
           finish $? ;;
   *) echo "usage: _wifi_dual.sh up|down|watch|toggle|status"; exit 2 ;;
 esac
