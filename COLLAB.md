@@ -1,6 +1,6 @@
 # Collaborating on `optikas/ndg`
 
-This fork is a shared working copy of [cohaolain/ndg](https://github.com/cohaolain/ndg) for two
+This fork is a shared working copy of the upstream NDG project (its repository and downloads are linked in `README.md`) for two
 Hyundai IONIQ 5 (EU, 77.4 kWh, firmware `NE_E.EUR.S5W_L.001.001.260128`, legacy updater) cars:
 the fork owner's car and a second car (RWD). Everything upstream ships stays valid here; this
 file adds the rules for working together on this fork — both for humans and for their coding
@@ -42,7 +42,7 @@ rules and they still apply here.
   Use the PR template in `.github/pull_request_template.md` (what / why / evidence / untested /
   car-test plan / AI disclosure).
 - If a change touches upstream scope (features, compatibility claims, recovery/uninstallation),
-  open a second PR from this fork to `cohaolain/ndg:main` — or say in the PR why it stays here.
+  open a second PR from this fork to the upstream `main` branch — or say in the PR why it stays here.
 - Keep `develop` up to date with upstream:
   ```sh
   git fetch upstream
@@ -135,7 +135,7 @@ is what ERIS runs; unplug / reboot = stock again.
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, this file. Clone:
    ```sh
    git clone https://github.com/optikas/ndg.git && cd ndg
-   git remote add upstream https://github.com/cohaolain/ndg.git
+   git remote add upstream <upstream-repository-url>
    git fetch upstream && git checkout develop && git pull --ff-only origin develop
    ```
 2. Create your branch from `develop` (`feat/…`). Do not touch `main`, upstream branches, or
