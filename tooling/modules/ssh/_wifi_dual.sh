@@ -74,6 +74,9 @@ up(){
   else if_add || { say "REFUSED: the driver will not create $I while $W0 is '$(type_of $W0)' - AP+STA is not usable here"; return 1; }
        say "$I created (type $(type_of $I))"; fi
   ip link set "$I" up 2>>"$LOGF"
+  # radio_untested (projection-ap.sh) sets the driver scansuppress 1: with it the second link cannot scan
+  # (kernel: wl_run_escan error (-26), wpa_state stays DISCONNECTED). Lift it for the association, restore after.
+  if command -v wl >/dev/null 2>&1; then wl -i "$W0" scansuppress 0 >>"$LOGF" 2>&1; wl -i "$I" scansuppress 0 >>"$LOGF" 2>&1; fi
   mkdir -p "$WCTL"; chmod 700 "$WCTL"
   hw_wpa_conf "$WPACONF" "$WCTL"     # the networks of ndg-private.conf, 2.4 GHz only, as at plug
   stop_client
@@ -83,6 +86,7 @@ up(){
   while [ $i -lt 25 ]; do st=$(wstate wpa_state); [ "$st" = COMPLETED ] && break; sleep 1; i=$((i+1)); done
   say "assoc after ${i}s: wpa_state=${st:-NO-ANSWER (no control socket on $I)} network=$(ndg_hash "$(wstate ssid)" ssid)"
   [ "$st" = COMPLETED ] || { say "FAILED: no home network associated on $I"; fail_dump; stop_client; return 1; }
+  command -v wl >/dev/null 2>&1 && wl -i "$W0" scansuppress 1 >>"$LOGF" 2>&1
   # DHCP WITHOUT a default route: SSH needs the connected route only, and a second default would steal the unit's own
   # traffic from the hotspot side. Static fallback: the address ndg-private.conf gives that network (no route either).
   cat > "$DHCONF" <<EOF
