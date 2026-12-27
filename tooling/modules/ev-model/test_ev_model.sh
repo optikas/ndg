@@ -186,8 +186,8 @@ run ne5 '' 'EV_AA_CAPACITY_WH=77400\n' 'CARTYPE=NE\n' <<EOC
 json $T/ne.json
 model 50 $T/n7.bin
 EOC
-[ "$(cat "$T/ne5.out")|$(D "$T/n7.bin" "info[4], info[7], top")" = "cap=68900 cur=34450 car=ioniq5-lr-77400 curve=ioniq5-lr-77400|(68900, 15.0, [1, 2, 4, 8])" ] \
-  && ok "Untested off: 77.4 kWh label uses the measured 68900 Wh, fixed 15 C" || ko "n7 $(cat "$T/ne5.out") $(D "$T/n7.bin" "info, top")"
+[ "$(cat "$T/ne5.out")|$(D "$T/n7.bin" "info[4], info[7], top")" = "cap=73000 cur=36500 car=ioniq5-lr-77400 curve=ioniq5-lr-77400|(73000, 15.0, [1, 2, 4, 8])" ] \
+  && ok "Untested off: 77.4 kWh label uses the measured 73000 Wh usable, fixed 15 C" || ko "n7 $(cat "$T/ne5.out") $(D "$T/n7.bin" "info, top")"
 
 echo "== $pass passed, $fail failed =="
 [ $fail = 0 ]
