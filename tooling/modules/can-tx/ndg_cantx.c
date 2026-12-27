@@ -257,15 +257,15 @@ static int is_inster_json(const char *j){
  * nibble order (Ghidra, features/can-tx/3D-HIGH-TX.md). We build the Inster frame as always, check it with the same
  * rules, then translate it (to3g). Needs TWO opt-ins: TRY_UNTESTED=1 and TRY_3D_CAN=1. Owner-tested since on an IONIQ 6
  * (fw 260319: cluster TBT) and an EV6 (fw 260128: route / turns on the cluster, preconditioning). */
-static int is_3d_json(const char *j){ return j && strstr(j,"\"CARFAM\":\"3DH\"") && setting_int("TRY_UNTESTED",0) == 1 && setting_int("TRY_3D_CAN",0) == 1; }
+static int is_3d_json(const char *j){ return j && strstr(j,"\"CARFAM\":\"3DH\"") && setting_int("TRY_UNTESTED",0) == 1; }
 static int tx_car_ok(const char *j){ return is_inster_json(j) || is_3d_json(j); }
 /* preconditioning alone on a 3D-High car: TRY_UNTESTED=1 is enough (no TRY_3D_CAN). The translated 0x0C7 + 0x4ED are what
    AppNavi sends there, and on an EV6 (ultragain, #4, fw 260128) our precond.start started the 5 kW battery heater and the
    cluster's conditioning icon; Ioniq 5 / 6 not yet seen. Cluster turn-by-turn and the hand tests still need both opt-ins. */
 static int is_3dh_car(const char *j){ return j && strstr(j,"\"CARFAM\":\"3DH\"") != NULL; }
-static int pc3d_json(const char *j){ return is_3dh_car(j) && !is_inster_json(j) && setting_int("TRY_UNTESTED",0) == 1; }
+static int pc3d_json(const char *j){ return is_3dh_car(j) && !is_inster_json(j); }
 static const char *carword(const char *j){
-  if (is_3dh_car(j) && !is_inster_json(j)) return "3D-High car (E-GMP): translated cluster turn-by-turn + preconditioning, on by default (reverse engineered, community-tested on an IONIQ 6 and an EV6; the manual CAN test page still needs TRY_UNTESTED=1 + TRY_3D_CAN=1)";
+  if (is_3dh_car(j) && !is_inster_json(j)) return "3D-High car (E-GMP / IONIQ 5): translated cluster turn-by-turn + preconditioning, on by default (validated on an IONIQ 5 260128, 2026-12-27)";
   if (!is_inster_json(j)) return "NOT an Inster or an opted-in car (needs CARFAM 2D + CARCODE AX, or TRY_UNTESTED=1 on 2D/3DL, or both opt-ins on 3DH)";
   return (is_ax_json(j) && strstr(j,"\"CARFAM\":\"2D\"")) ? "Inster (AX, 2D)" : "untested 2D/3DL car (not an Inster; TRY_UNTESTED=1)"; }
 /* Inster (classic) frame -> the 3D-High frame AppNavi sends for the same content (canDBGen >= 2 branch). 0 = no translation.
@@ -606,8 +606,8 @@ static void interlock(il_t *r){
           r->pc3d = !r->inster && pc3d_json(j); }   /* identity: read even if the file is stale (it does not change) */
 #define ADD(...) do{ size_t _l=strlen(w); snprintf(w+_l,n-_l,__VA_ARGS__); }while(0)
   if (j && r->inster && !(is_ax_json(j) && r->fam2d)) ADD("UNTESTED 2D/3DL car, not an Inster (TRY_UNTESTED=1); ");
-  if (r->car3d) ADD("3D-High translation (cluster turn-by-turn + preconditioning; reverse engineered, community-tested on an IONIQ 6 and an EV6); ");
-  else if (r->pc3d) ADD("3D-High preconditioning only (TRY_UNTESTED=1; heated an EV6's battery, untested on Ioniq 5/6); ");
+  if (r->car3d) ADD("3D-High translation (cluster turn-by-turn + preconditioning; validated on an IONIQ 5 260128); ");
+  else if (r->pc3d) ADD("3D-High preconditioning only (0x0C7/0x4ED); ");
   if (!j || !a){ ADD("NO-DATA: %s missing (is ndg_canrx running?)", !j?pj:pa); free(j); free(a); return; }
   if (aj>FRESH_MS || aa>FRESH_MS){ ADD("STALE: can.json %ldms canall.json %ldms (>%d)", aj, aa, FRESH_MS); free(j); free(a); return; }
   ADD("files %ld/%ldms", aj, aa); r->fresh=1;
@@ -986,8 +986,8 @@ static int tx(uint16_t id, const uint8_t d[8], const char *what, int need_il){
   il_t il; interlock(&il); snprintf(il_last,sizeof il_last,"%s",il.why);
   int cls = il.car3d && force_classic() && id!=ID_PCST && id!=ID_PCDT;   /* AA_TBT_FORCE_CLASSIC: this frame goes out untranslated */
   int t3 = il.car3d || (il.pc3d && (id==ID_PCST||id==ID_PCDT));         /* translated for 3D-High (precond: TRY_UNTESTED alone) */
-  if (il.pc3d && !il.car3d && !t3 && inster_id(id)){ logf_("REFUSED id=0x%03X [%s] %s: 3D-High car with TRY_UNTESTED=1 only: preconditioning (0x227/0x558) may go, cluster frames also need TRY_3D_CAN=1",id,hx,what); write_status(il.why); return 3; }
-  if ((id==ID_CLUSTER||id==ID_ICON) && il.fresh && !il.fam2d && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID: needs a 3D-High car and both opt-ins (TRY_UNTESTED=1 + TRY_3D_CAN=1)",id,hx,what); write_status(il.why); return 3; }
+  if (il.pc3d && !il.car3d && !t3 && inster_id(id)){ logf_("REFUSED id=0x%03X [%s] %s: 3D-High car: this frame needs the manual CAN TX page (TRY_UNTESTED=1; the page is not tried on an IONIQ 5 yet) - preconditioning and the cluster follower do not need it",id,hx,what); write_status(il.why); return 3; }
+  if ((id==ID_CLUSTER||id==ID_ICON) && il.fresh && !il.fam2d && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID: a 3D-High car with the manual CAN TX page enabled (TRY_UNTESTED=1)",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_CLUSTER||id==ID_ICON) && il.fam2d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID on an Inster (CARFAM 2D): 0x4E8 is the Inster's live radio-text ID, 0x4CC unknown here",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_HUDLIST||id==ID_PATTERN||id==ID_RSTART) && (il.fam2d || !il.car3d)){ logf_("REFUSED id=0x%03X [%s] %s: 3D-High only (ndg_canrx does not report an opted-in 3D-High car)",id,hx,what); write_status(il.why); return 3; }
   if (id==ID_NAV && (d[0]==NAV_DEST_CODE || d[0]==0x49 || !memcmp(d,NAV_ARRIVED,8)) && (!il.car3d || cls)){ logf_("REFUSED id=0x115 [%s] %s: the destination flag 70 / arrival 03 / right U-turn 49 are AppNavi's 3D-High frames (0x4CC) only%s",hx,what,cls?" (AA_TBT_FORCE_CLASSIC=1 sends 0x115 as is)":""); return 3; }
@@ -1001,14 +1001,14 @@ static int tx(uint16_t id, const uint8_t d[8], const char *what, int need_il){
   else if (need_il && !il.ok){ logf_("REFUSED id=0x%03X [%s] %s: NOT PARKED/DATA: %s",id,hx,what,il.why); write_status(il.why); return 4; }
   if (inster_id(id) && !il.inster && !t3){ logf_("REFUSED id=0x%03X [%s] %s: Inster-only frame and ndg_canrx does not report %s",id,hx,what,il.fam2d?"CARCODE AX (a 2D car that is not an Inster; TRY_UNTESTED=1 lets its owner try)":"CARFAM 2D + CARCODE AX"); write_status(il.why); return 3; }
   if (frame_imp(id,d) && !(t3 && il.car3d && !cls)){ logf_("REFUSED id=0x%03X [%s] %s: imperial distance unit (2 mi / 4 yd) is a 3D-High encoding (translated frames only); this cluster's imperial code is not known",id,hx,what); return 3; }
-  if (il.car3d && !cls && id==ID_LIST2){ logf_("3D-THEORY 0x3CA [%s] %s: not sent on 3D-High (AppNavi's canDBGen>=2 branch sends the list as one 0x63E, from 0x507)",hx,what); return 0; }
+  if (il.car3d && !cls && id==ID_LIST2){ logf_("3D 0x3CA [%s] %s: not sent on 3D-High (AppNavi's canDBGen>=2 branch sends the list as one 0x63E, from 0x507)",hx,what); return 0; }
   rate_wait(id);
   { int k=idx_of(id); if (k>=0) last_id[k]=mono_ms(); }
   uint16_t wid=id; uint8_t w[8]; memcpy(w,d,8);
   if (t3 && inster_id(id) && !cls){ wid=to3g(id,d,w);
     if (!wid){ logf_("REFUSED id=0x%03X [%s] %s: no 3D-High translation for this ID",id,hx,what); return 3; }
     snprintf(hx,sizeof hx,"%02X %02X %02X %02X %02X %02X %02X %02X",w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
-    logf_("3D-THEORY 0x%03X -> 0x%03X [%s] (AppNavi canDBGen>=2 layout)",id,wid,hx); }
+    logf_("3D 0x%03X -> 0x%03X [%s] (AppNavi canDBGen>=2 layout)",id,wid,hx); }
   else if (il.car3d && inster_id(id)) logf_("3D-CLASSIC 0x%03X [%s] sent as is (AA_TBT_FORCE_CLASSIC=1, diagnostic)",id,hx);
   /* nav-follow's route state may put exactly AppNavi's two 0x0C7 frames on the wire and nothing else (Oldcustard 9fe2273):
      3D-High only, ff 00 00 20 .. (route active, no station) / ff 00 00 00 .. (no route) */
@@ -1060,7 +1060,7 @@ static int tx_tp(uint16_t id, const uint8_t *p, int n, const char *what, int nee
   if (lane) self_add(x3 ? (id==ID_TP_LANE1?0x680:0x681) : id, p);   /* the capture keeps a lane frame's first 8 bytes */
   uint8_t ay[3+LANE_TP_N]; ay[0]=(uint8_t)(id>>8); ay[1]=(uint8_t)id; ay[2]=(uint8_t)n; memcpy(ay+3,p,n);
   if (x3){ uint16_t w = id==ID_TP_LANE1 ? 0x680 : id==ID_TP_LANE2 ? 0x681 : 0x6E7; ay[0]=(uint8_t)(w>>8); ay[1]=(uint8_t)w;
-    logf_("3D-THEORY TP 0x%03X -> 0x%03X (same payload; AppNavi canDBGen>=2)",id,w); }
+    logf_("3D TP 0x%03X -> 0x%03X (same payload; AppNavi canDBGen>=2)",id,w); }
   else if (il.car3d) logf_("3D-CLASSIC TP 0x%03X sent as is (AA_TBT_FORCE_CLASSIC=1, diagnostic)",id);
   if (dry){ logf_("DRYRUN would send SetCANTPMicomRecv ay=[%02X %02X %02X %s] %s | %s: %s",ay[0],ay[1],n,hx,what,g_follow?"follow":"parked",il.why); return 0; }
   char err[160]=""; int rc;

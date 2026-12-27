@@ -118,16 +118,20 @@ is what ERIS runs; unplug / reboot = stock again.
 
 ## 5. Shared work list
 
-- **Merged into `develop`, waiting for a car run:** preconditioning with two Start buttons (NDG `0x227/0x558`
-  and the SCOURGE-style `0x0C7/0x4ED` sequence, setting `PRECOND_SEQ`, PR #1); 3D-High pedals/brake for N Sound
-  (`0x036 B5`, `0x066 B3`), `PCST` from heater power with the raw `PCMODE` key, and the `USB_LOGGING=0` switch
-  (PR #2, follow-up PR #3). Each item's source fork, commit and adaptation is listed in
-  `research/ioniq5-260128/PORTED-FROM-OTHER-FORKS.md` (together with what was surveyed and not ported, and why).
-- **First cold-battery run:** both preconditioning buttons (wait ≥ 90 s), logs `PRECOND_*.log` →
-  `research/ioniq5-260128/VALIDATION-<date>-precond.md`; then N Sound with the decoded pedals and the
-  `USB_LOGGING=0` check (no files under `logs/` after a plug, settings still saved).
-- **Wanted, not started:** HUD distance fixes against the current `AA_TBT_HUD_LIST` code (from `beckershoff`),
-  faster AA startup (`arvkmr`), more `research/ioniq5-260128/VALIDATION-*.md` reports.
+- **Validated on the car (IONIQ 5 260128, 2026-12-27 drive):** preconditioning with one Start button (NDG
+  `0x227/0x558` translated; battery heater 5.6–5.7 kW about 67 s after the start, standing and driving; the
+  mode-enable burst is `PRECOND_ARM=1` "Arm first: Force", default respects the car's own battery-conditioning
+  setting) — PR #8, PR #9; the navigation route-state no longer cancels the manual timer (PR #8); `MG1KW`/`MG2KW`
+  motor power split (0x253/0x2D8); total climate power 0x092 and A/C compressor rpm 0x147; wireless AA with the
+  hotspot link diagnostics and SSH on the AA hotspot. Background: `research/ioniq5-260128/PORTED-FROM-OTHER-FORKS.md`;
+  PRs #1–#9 merged into `develop`.
+- **What to test next:** `research/ioniq5-260128/TEST-PLAN.md` — step-by-step tests T1–T14 (preconditioning, nav
+  regression, Force arm, Maps relay, N Sound, CAN TX test page, climate PTC recording, AA stability, SSH, USB_LOGGING,
+  profile, CarPlay, EV model, power widget) with expected results and how to write them up
+  (`research/ioniq5-260128/VALIDATION-<date>-<topic>.md`). Pick a test, run it, open a PR with the report + any fix.
+- **Known gaps / wanted:** cabin PTC heater kW decode (needs the T7 controlled recording; 0x1B2/0x147); EV model data
+  for the IONIQ 5 74 kWh; HUD distance fixes against `AA_TBT_HUD_LIST`; faster AA startup (`arvkmr`); ECO 3.0 power
+  widget. On E-GMP these are `try` (need `TRY_UNTESTED=1`): N Sound, CarPlay, CAN TX test page, profile, power widget.
 - Pick a task: open an issue (or comment on an existing one), say which branch you take, keep it to one PR.
 
 ## 6. Instructions for an agent joining this fork
