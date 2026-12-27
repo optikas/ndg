@@ -276,7 +276,8 @@ link_diag(){ [ "$(sv AA_LINK_DIAG)" = 1 ] || return 0
     /rx packets:/ && !rp { rp=$NF }
     END { if (s!="") printf "sig=%s dBm tx=%s rx=%s Mbit txretry=%s txfail=%s txpkts=%s rxpkts=%s", s,tb,rb,tr,tf,tp,rp }')
   _pw=$(awk 'NR>2 && $1 ~ /^wlan0:/ { printf "qual=%s lvl=%s noise=%s", $3, $4, $5 }' /proc/net/wireless 2>/dev/null)
-  echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) LINK $_sd $_pw rssi=$_rr WL:[$_wl]" | ndg_scrub >>"$L"; }
+  _ss=$(T 3 wl -i "$W0" scansuppress 2>/dev/null | tr -d '\n'); _cm=$(T 3 wl -i "$W0" chanim_mode 2>/dev/null | tr -d '\n')
+  echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) LINK ss=$_ss cm=$_cm $_sd $_pw rssi=$_rr WL:[$_wl]" | ndg_scrub >>"$L"; }
 aa_timings(){ [ -n "$_TIMED" ] && return 0; _TIMED=1; [ "$MODE" = full ] || return 0; [ -f "$L" ] || return 0
   { echo "===== AA start timing: gap before each step (from the up= marks) ====="
     awk '/^### up=/ { up=$2; sub(/^up=/,"",up); up=up+0
@@ -589,6 +590,14 @@ if [ "$APS" = 1 ]; then
     [ -f "$SSHD/pid" ] && [ -d "/proc/$(cat "$SSHD/pid")" ] && mark "S5b SSH UP on $IP:22 (key-only; from the hotspot only) host key $("$SSHD/dropbearkey" -y -f "$SSHD/hostkey" 2>/dev/null | sed -n 's/^Fingerprint: //p')" \
       || { mark "S5b SSH FAILED to start (see dropbear lines)"; ap_extra_down; }
     [ -f "$SSHD/pid" ] && echo "$IP:22 up $(date +%H:%M:%S)" > /tmp/.ndg_aa_ssh.status 2>/dev/null
+    # diag snapshot (no SSH needed): the values looked at over SSH, written into log.txt at bring-up
+    { echo "  --- diag snapshot (SSH/AP) ---"
+      for q in scansuppress chanim_mode chanspec country mpc; do echo "  wl $q: $(T 3 wl -i "$W0" "$q" 2>&1 | tr '\n' ' ' | cut -c1-90)"; done
+      echo "  passwd: $(readlink -f /etc/passwd 2>&1) root shell: $(grep '^root:' /etc/passwd 2>/dev/null | cut -d: -f7)"
+      echo "  shells: $(tr '\n' ',' </etc/shells 2>/dev/null)"
+      echo "  procs: $(ps 2>/dev/null | grep -iE 'wpa_supplicant|connman|wifi|supplicant|udhcpd' | grep -v grep | tr '\n' ';' | cut -c1-260)"
+      echo "  units: $(systemctl list-units --type=service --all 2>/dev/null | grep -iE 'wifi|supplicant|connman' | tr '\n' ';' | cut -c1-260)"
+    } >>"$L" 2>&1
   fi
 fi
 # <<< mod:ssh
@@ -746,6 +755,15 @@ case "$got" in
         [ $((s % 10)) = 0 ] || { [ -f "$STOPF" ] && break; continue; }
         sh "$NDG_MODS/android-auto/projection-ap.sh" guard 2>&1 | grep "^guard: re" >>"$L"   # every 10 s while held (Oldcustard 0540683)
         link_diag   # AA_LINK_DIAG=1: link metrics every 10 s (diagnosing stutter / drops)
+        # WPA/AP event watch (auto-collected): count AP-ENABLED / AP-DISABLED; when they change, dump wpa.log + dmesg
+        _we=$(grep -c 'AP-ENABLED' /run/ndg_projection_ap/wpa.log 2>/dev/null); _wd=$(grep -c 'AP-DISABLED' /run/ndg_projection_ap/wpa.log 2>/dev/null)
+        [ -n "${_we0:-}" ] || { _we0=${_we:-0}; _wd0=${_wd:-0}; }
+        if [ "${_we:-0}" != "$_we0" ] || [ "${_wd:-0}" != "$_wd0" ]; then _we0=$_we; _wd0=$_wd
+          { echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) WPA-AP-EVENT enabled=$_we disabled=$_wd"
+            echo "-- wpa.log tail --"; tail -n 30 /run/ndg_projection_ap/wpa.log 2>/dev/null
+            echo "-- dmesg tail --"; dmesg 2>/dev/null | tail -n 25; } >>"$L" 2>&1
+          ndg_scrub_cp /run/ndg_projection_ap/wpa.log "$OUT/wpa.log" 2>/dev/null
+        fi
         _na=$(grep -c "NOTICE_ANSWERED" "$NLOG" 2>/dev/null); [ "${_na:-0}" -gt "${_nb:-0}" ] && { _nb=$_na; sleep 2; probe "76-notice-answered#$_na"; ndg_scrub_cp "$NLOG" "$OUT/native.log"; dltgrab "notice answered"; }
         newlines | grep -q "bridge: closed\|ending native session" && break; [ -f "$STOPF" ] && break
         # the phone's connection ended / came back while held (helper: "no established :5288 connection" /
@@ -757,7 +775,7 @@ case "$got" in
           if [ "$_dk" -le 40 ]; then drop_report "$_dk" "$s"; else mark "session lost #$_dk after ${s}s held (no more evidence this plug: 40 reports written)"; fi; fi
         [ "${_pc:-0}" -gt "$_pc0" ] && { _pc0=$_pc; bt_page pause; mark "phone connected again (#$_pc on this boot; $((s - ${_dt0:-$s}))s after the loss was seen, checked every 10 s)"; }
         # once a minute: native.log / vbtd.log to the stick when they grew (a car switched off mid-drive keeps them)
-        if [ $((s % 60)) = 0 ]; then _lz=$(wc -c < "$NLOG" 2>/dev/null); [ "${_lz:-0}" != "$_lc" ] && { _lc=$_lz; ndg_scrub_cp "$NLOG" "$OUT/native.log"; ndg_scrub_cp "$VLOG" "$OUT/vbtd.log"; }; fi
+        if [ $((s % 60)) = 0 ]; then _lz=$(wc -c < "$NLOG" 2>/dev/null); [ "${_lz:-0}" != "$_lc" ] && { _lc=$_lz; ndg_scrub_cp "$NLOG" "$OUT/native.log"; ndg_scrub_cp "$VLOG" "$OUT/vbtd.log"; }; ndg_scrub_cp /run/ndg_projection_ap/wpa.log "$OUT/wpa.log" 2>/dev/null; ndg_scrub_cp /run/ndg_projection_ap/dhcp.log "$OUT/dhcp.log" 2>/dev/null; { echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) WIFI-STATE ss=$(T 3 wl -i "$W0" scansuppress 2>/dev/null | tr -d '\n') cm=$(T 3 wl -i "$W0" chanim_mode 2>/dev/null | tr -d '\n') ch=$(T 3 wl -i "$W0" chanspec 2>/dev/null | tr '\n' ' ' | cut -c1-30)"; } >>"$L" 2>&1; fi
       done
       rm -f /tmp/.ndg_aa_hold.pid
       teardown "hold ended after ${s}s"; mark "session ended" ) >/dev/null 2>&1 </dev/null &
