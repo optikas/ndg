@@ -84,22 +84,22 @@ Item {
 
 
             NdgCard {
-                width: parent.width; height: pg.noWifi ? 120 : 300
-                title: "Shared hotspot"; note: pg.noWifi ? "no Wi-Fi radio on this head unit" : pg.ssid + " · 5 GHz · one key for both"
+                width: parent.width; height: pg.noWifi ? 120 : 352
+                title: "Shared hotspot"; note: pg.noWifi ? "no Wi-Fi radio on this head unit" : pg.ssid + " · " + (pg.set.PROJ_AP_CH <= 14 ? "2.4 GHz" : "5 GHz") + " ch " + pg.set.PROJ_AP_CH + " · one key for both"
                 help: "Wireless Android Auto and wireless CarPlay use the SAME 5 GHz hotspot (" + pg.ssid + "): one WPA2 key (generated once per stick), one channel, one name. The hotspot runs only while a projection is using it and reverts on reboot. Changes here apply the next time a projection starts. The phone receives the current key over Bluetooth, so you never type it. Optional <stick>/ndg-projection.conf can set SSID/CHANNEL/HIDDEN/NAME."
                 Text { visible: pg.noWifi; x: 0; y: 44; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#F07A6A"; font.family: "HKMC_FONT_R"; font.pixelSize: 17
                        text: "This head unit has no Wi-Fi radio, so wireless projection and its hotspot are not available. Android Auto / CarPlay over the USB cable still work." }
 
-                Text { visible: !pg.noWifi; x: 0; y: 44; width: parent.width; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "5 GHz channel (applies on next start)" }
-                Grid { visible: !pg.noWifi; x: 0; y: 80; columns: 8; spacing: 8
-                    Repeater { model: [36, 40, 44, 48, 149, 153, 157, 161]
-                        Rectangle { width: Math.min(110, (parent.parent.width - 56) / 8); height: 44; radius: 12; color: pg.chip(pg.set.PROJ_AP_CH === modelData); border.color: pg.set.PROJ_AP_CH === modelData ? "#4CAF62" : "#43464D"
+                Text { visible: !pg.noWifi; x: 0; y: 44; width: parent.width; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "Hotspot channel: 2.4 GHz 1/6/11 or 5 GHz (applies on next start)" }
+                Grid { visible: !pg.noWifi; x: 0; y: 80; columns: 6; spacing: 8
+                    Repeater { model: [1, 6, 11, 36, 40, 44, 48, 149, 153, 157, 161]
+                        Rectangle { width: Math.min(110, (parent.parent.width - 40) / 6); height: 44; radius: 12; color: pg.chip(pg.set.PROJ_AP_CH === modelData); border.color: pg.set.PROJ_AP_CH === modelData ? "#4CAF62" : "#43464D"
                             Text { anchors.centerIn: parent; text: "CH " + modelData; color: "#F4F5F6"; font.family: "HKMC_FONT_R"; font.pixelSize: 17 }
                             MouseArea { anchors.fill: parent; onClicked: pg.pick("PROJ_AP_CH", modelData) } } } }
 
-                Text { visible: !pg.noWifi; x: 0; y: 150; width: parent.width - 100; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "Hide the hotspot name" }
-                NdgToggle { visible: !pg.noWifi; x: parent.width - 86; y: 142; on: pg.set.AA_AP_HIDDEN === 1; onToggled: pg.pick("AA_AP_HIDDEN", on ? 0 : 1) }
-                Text { visible: !pg.noWifi; x: 0; y: 192; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
+                Text { visible: !pg.noWifi; x: 0; y: 202; width: parent.width - 100; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "Hide the hotspot name" }
+                NdgToggle { visible: !pg.noWifi; x: parent.width - 86; y: 194; on: pg.set.AA_AP_HIDDEN === 1; onToggled: pg.pick("AA_AP_HIDDEN", on ? 0 : 1) }
+                Text { visible: !pg.noWifi; x: 0; y: 244; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
                        text: "Visible is recommended. Hiding the name is untested: the phone must then actively probe for the hotspot. While a wireless projection owns the hotspot, the head unit's normal Wi-Fi connection is off." }
             }
 
