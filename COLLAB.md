@@ -118,17 +118,17 @@ is what ERIS runs; unplug / reboot = stock again.
 
 ## 5. Shared work list
 
-- Branch `feat/egmp-precond-scourge` (in review): preconditioning with two Start buttons —
-  NDG's own translated sequence (0x227/0x558 → 0x0C7/0x4ED) and the SCOURGE-style sequence
-  (0x0C7 mode-enable/start/stop bursts 3+3 frames @40 ms + 0x4ED fixed 16 km/20 min @5 Hz,
-  start retry every 70 s, gates min cell temp ≤ 21 °C and SoC ≥ 20 %). Setting `PRECOND_SEQ`.
-  Needs a cold-battery car run; both buttons log to `PRECOND_<time>.log`.
-- Wanted, not started (see the fork survey): IONIQ 5 drive controls from the slow bus for
-  N Sound (`0x036 B5` accelerator, `0x066 B3` brake — from `beckershoff`), preconditioning state
-  derived from heater power, HUD distance fixes, `USB_LOGGING=0` switch (no USB log writes),
-  faster AA startup (`arvkmr`).
-- Pick a task: open an issue (or comment on an existing one), say which branch you take, keep it
-  to one PR.
+- **Merged into `develop`, waiting for a car run:** preconditioning with two Start buttons (NDG `0x227/0x558`
+  and the SCOURGE-style `0x0C7/0x4ED` sequence, setting `PRECOND_SEQ`, PR #1); 3D-High pedals/brake for N Sound
+  (`0x036 B5`, `0x066 B3`), `PCST` from heater power with the raw `PCMODE` key, and the `USB_LOGGING=0` switch
+  (PR #2, follow-up PR #3). Each item's source fork, commit and adaptation is listed in
+  `research/ioniq5-260128/PORTED-FROM-OTHER-FORKS.md` (together with what was surveyed and not ported, and why).
+- **First cold-battery run:** both preconditioning buttons (wait ≥ 90 s), logs `PRECOND_*.log` →
+  `research/ioniq5-260128/VALIDATION-<date>-precond.md`; then N Sound with the decoded pedals and the
+  `USB_LOGGING=0` check (no files under `logs/` after a plug, settings still saved).
+- **Wanted, not started:** HUD distance fixes against the current `AA_TBT_HUD_LIST` code (from `beckershoff`),
+  faster AA startup (`arvkmr`), more `research/ioniq5-260128/VALIDATION-*.md` reports.
+- Pick a task: open an issue (or comment on an existing one), say which branch you take, keep it to one PR.
 
 ## 6. Instructions for an agent joining this fork
 
