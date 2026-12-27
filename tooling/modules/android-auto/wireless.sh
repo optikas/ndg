@@ -563,28 +563,32 @@ if [ "$APS" = 1 ]; then
     stage_cp "$BIN/dropbear" "$SSHD/dropbear"; stage_cp "$BIN/dropbearkey" "$SSHD/dropbearkey"; chmod 755 "$SSHD/dropbear" "$SSHD/dropbearkey"
     { echo "$KEY"; [ -n "$KEY2" ] && echo "$KEY2"; } > "$SSHD/.ssh/authorized_keys"; chmod 600 "$SSHD/.ssh/authorized_keys"
     run 15 "$SSHD/dropbearkey" -t ed25519 -f "$SSHD/hostkey"
-    # dropbear rejects root unless root's shell is listed in /etc/shells: RAM-only bind of a copy that lists it
+    # root's shell on this car is /usr/sbin/nologin and /etc/shells lists only that: dropbear accepts root, then runs
+    # nologin -> "This account is currently not available.". Pick a real sh (an existing one, else a symlink to our static
+    # busybox in the exec tmpfs), list it in /etc/shells (RAM bind) and rewrite root's shell in /etc/passwd (RAM), like the home SSH.
     RSH=$(grep '^root:' /etc/passwd 2>/dev/null | cut -d: -f7)
-    if [ -n "$RSH" ] && [ -f /etc/shells ] && ! grep -qx "$RSH" /etc/shells 2>/dev/null; then
-      cp /etc/shells "$SSHD/shells"; echo "$RSH" >> "$SSHD/shells"
-      mount --bind "$SSHD/shells" /etc/shells 2>>"$L" && : > "$SSHD/shells.bound" && echo "  /etc/shells bound (+$RSH, RAM-only)" >>"$L"; fi
-    # dropbear starts the user's shell from /etc/passwd; on this car root's shell is a nologin ("This account is currently not available.").
-    # Rewrite it in RAM to the first shell from /etc/shells (passwd is /tmp/passwd on the car, reverts on reboot); like the home SSH does.
-    # Rewrite with awk (toybox sed on the car may lack \{n\} intervals): rewrite to a temp file in RAM, verify it has the new shell, then copy/bind.
+    _vs=""
+    for _c in $(grep -E '^/' /etc/shells 2>/dev/null | grep -v nologin) /bin/sh /bin/ash /usr/bin/sh /system/bin/sh; do [ -x "$_c" ] && { _vs=$_c; break; }; done
+    if [ -z "$_vs" ] && [ -x "$STG/busybox" ]; then ln -sf "$STG/busybox" "$SSHD/sh" 2>/dev/null && [ -x "$SSHD/sh" ] && _vs="$SSHD/sh"; fi
+    [ -n "$_vs" ] || _vs=/bin/sh
+    if [ -f /etc/shells ] && ! grep -qx "$_vs" /etc/shells 2>/dev/null; then
+      cp /etc/shells "$SSHD/shells" 2>/dev/null; echo "$_vs" >> "$SSHD/shells"
+      [ -n "$RSH" ] && ! grep -qx "$RSH" "$SSHD/shells" 2>/dev/null && echo "$RSH" >> "$SSHD/shells"
+      mount --bind "$SSHD/shells" /etc/shells 2>>"$L" && : > "$SSHD/shells.bound" && echo "  /etc/shells bound (+$_vs, RAM-only)" >>"$L"; fi
     _pw=$(readlink -f /etc/passwd 2>/dev/null); [ -z "$_pw" ] && _pw=/etc/passwd
     _rs=$(grep '^root:' "$_pw" 2>/dev/null | cut -d: -f7)
-    _vs=$(grep -m1 -E '^/[^#]*sh$' /etc/shells 2>/dev/null); [ -z "$_vs" ] && _vs=$(grep -m1 -E '^/' /etc/shells 2>/dev/null); [ -z "$_vs" ] && _vs=/bin/sh
     echo "  passwd $_pw root shell=$_rs valid=$_vs writable=$([ -w "$_pw" ] && echo yes || echo no) shells=$([ -f /etc/shells ] && tr '\n' ',' </etc/shells 2>/dev/null || echo ABSENT)" >>"$L"
-    case "$_rs" in ""|*nologin*|*false*|*noshell*)
+    if [ -n "$_vs" ] && [ "$_rs" != "$_vs" ]; then
       awk -F: -v vs="$_vs" 'BEGIN{OFS=":"} $1=="root"{$7=vs} {print}' "$_pw" > "$SSHD/passwd.new" 2>>"$L"
-      if [ -s "$SSHD/passwd.new" ] && grep -q "^root:.*:$_vs\$" "$SSHD/passwd.new" 2>/dev/null; then
+      if [ -s "$SSHD/passwd.new" ] && awk -F: -v vs="$_vs" '$1=="root" && $7==vs{f=1} END{exit !f}' "$SSHD/passwd.new"; then
         if [ -w "$_pw" ]; then cp "$_pw" "$SSHD/passwd.bak" 2>/dev/null
           if cat "$SSHD/passwd.new" > "$_pw" 2>>"$L"; then mark "S5b root shell fixed: $_rs -> $_vs (RAM-only, $_pw)"
           else mark "S5b root shell NOT fixed: cannot write $_pw"; fi
         elif mount --bind "$SSHD/passwd.new" /etc/passwd 2>>"$L"; then : > "$SSHD/passwd.bound"; mark "S5b root shell fixed by passwd bind: $_rs -> $_vs"
         else mark "S5b root shell NOT fixed: $_pw not writable and bind failed"; fi
-      else mark "S5b root shell NOT fixed: awk rewrite failed (see log)"; fi ;;
-    esac
+      else mark "S5b root shell NOT fixed: awk rewrite failed (see log)"; fi
+    fi
+    # teardown must also unmount the /bin/sh symlink dir? no: $SSHD is removed whole (ln -sf inside $SSHD)
     iptables -I INPUT 1 -i "$W0" -s 10.10.0.0/24 -d "$IP" -p tcp --dport 22 -j ACCEPT
     "$SSHD/dropbear" -D "$SSHD/.ssh" -r "$SSHD/hostkey" -p "$IP:22" -s -g -E -P "$SSHD/pid" >>"$L" 2>&1 & sleep 1
     [ -f "$SSHD/pid" ] && [ -d "/proc/$(cat "$SSHD/pid")" ] && mark "S5b SSH UP on $IP:22 (key-only; from the hotspot only) host key $("$SSHD/dropbearkey" -y -f "$SSHD/hostkey" 2>/dev/null | sed -n 's/^Fingerprint: //p')" \
