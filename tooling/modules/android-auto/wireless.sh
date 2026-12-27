@@ -252,6 +252,21 @@ mark(){ _up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null); _up=${_up:-0}
   [ "$MODE" = full ] && printf '%s %s\n' "$(ts)" "$*" > /tmp/.ndg_aa_status 2>/dev/null; return 0; }
 # the ordered bring-up timeline: the gap before each step, from the ### up= marks, with the slowest steps called out.
 # Where the ~20-45 s to a connected phone actually goes. Printed once (full mode) at the connect decision and at exit.
+# AA_LINK_DIAG=1: every 10 s while the phone session is held, one log line with the Wi-Fi link as the driver reports it
+# (station signal, tx/rx bitrate, retries, failed frames, packet counters, /proc/net/wireless quality). Correlate with the
+# helper's "slow ping answer" lines in native.log to tell a radio/coexistence stall from a phone-side pause.
+link_diag(){ [ "$(sv AA_LINK_DIAG)" = 1 ] || return 0
+  _sd=$(T 4 iw dev "$W0" station dump 2>/dev/null | awk '
+    /signal:/ && !s { s=$2 }
+    /tx bitrate:/ && !tb { for(i=1;i<=NF;i++) if($i=="bitrate:"){ tb=$(i+1); break } }
+    /rx bitrate:/ && !rb { for(i=1;i<=NF;i++) if($i=="bitrate:"){ rb=$(i+1); break } }
+    /tx retries:/ && !tr { tr=$NF }
+    /tx failed:/ && !tf { tf=$NF }
+    /tx packets:/ && !tp { tp=$NF }
+    /rx packets:/ && !rp { rp=$NF }
+    END { printf "sig=%s dBm tx=%s rx=%s Mbit txretry=%s txfail=%s txpkts=%s rxpkts=%s", s,tb,rb,tr,tf,tp,rp }')
+  _pw=$(awk 'NR>2 && $1 ~ /^wlan0:/ { printf "qual=%s lvl=%s noise=%s", $3, $4, $5 }' /proc/net/wireless 2>/dev/null)
+  echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) LINK $_sd $_pw" | ndg_scrub >>"$L"; }
 aa_timings(){ [ -n "$_TIMED" ] && return 0; _TIMED=1; [ "$MODE" = full ] || return 0; [ -f "$L" ] || return 0
   { echo "===== AA start timing: gap before each step (from the up= marks) ====="
     awk '/^### up=/ { up=$2; sub(/^up=/,"",up); up=up+0
@@ -676,6 +691,7 @@ case "$got" in
         [ -d "/proc/$P" ] || break
         [ $((s % 10)) = 0 ] || { [ -f "$STOPF" ] && break; continue; }
         sh "$NDG_MODS/android-auto/projection-ap.sh" guard 2>&1 | grep "^guard: re" >>"$L"   # every 10 s while held (Oldcustard 0540683)
+        link_diag   # AA_LINK_DIAG=1: link metrics every 10 s (diagnosing stutter / drops)
         _na=$(grep -c "NOTICE_ANSWERED" "$NLOG" 2>/dev/null); [ "${_na:-0}" -gt "${_nb:-0}" ] && { _nb=$_na; sleep 2; probe "76-notice-answered#$_na"; ndg_scrub_cp "$NLOG" "$OUT/native.log"; dltgrab "notice answered"; }
         newlines | grep -q "bridge: closed\|ending native session" && break; [ -f "$STOPF" ] && break
         # the phone's connection ended / came back while held (helper: "no established :5288 connection" /
