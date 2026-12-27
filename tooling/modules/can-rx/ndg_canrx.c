@@ -369,10 +369,10 @@ static void flush_held(void);
 /* 3D-High battery conditioning (ultragain's issue, Kia EV6): 0x25D d5>>6 == 2 = conditioning ARMED (not heating);
    heating = heater power 0x25D d2 > 0, or the indicator 0x2AD d1 bits 4-5 == 1. PCST as on the Inster: 0 idle, 1 armed,
    2 heating. */
-static int h3_seen, h3_heat, h3_ind = -1;
+static int h3_seen, h3_armed, h3_heat, h3_ind = -1;
 static void pcst_3dh(const char *src){
   if (!h3_seen) return;
-  put(PCST, (h3_heat || h3_ind == 1) ? 2 : 0, src); }
+  put(PCST, (h3_heat || h3_ind == 1) ? 2 : (h3_armed && car_ev6()) ? 1 : 0, src); }
 
 /* ---------------------------------------------------------------- the decoder
  * fam = family from the frames (optCanDB while no marker was seen). Each block below says which family it needs. */
@@ -588,9 +588,10 @@ static void decode_frame(int ifi, uint32_t id, int eff, const uint8_t *d, int le
     /* ultragain's issue (Kia EV6): d3 = battery heater energy sum x100 Wh (like the 2D 0x57E B7) */
     if (len >= 4) put(EHEAT, B(3)*100, "3DH:25D");
     /* PCMODE = EV_BatteryConditioning (d5>>6). On the IONIQ 5 it is 2 the whole time, heater on or off (beckershoff 886c0da:
-       a ~4 kW factory-nav preconditioning recording and a 0 W drive both read 2), so it is NOT a state signal and PCST no
-       longer uses it (pcst_3dh: heater power > 0 or the 0x2AD indicator). It stays as a raw key for scripts. */
-    if (len >= 6){ h3_seen = 1; h3_heat = B(2) > 0; put(PCMODE, B(5)>>6, "3DH:25D"); pcst_3dh("3DH:25D"); }
+       a ~4 kW factory-nav preconditioning recording and a 0 W drive both read 2), so PCST does not treat it as "armed" there
+       (pcst_3dh: heater power > 0 or the 0x2AD indicator; the d5>>6 armed bit is kept for the EV6 only, where ultragain saw it).
+       PCMODE stays as a raw key for scripts (the SCOURGE preconditioning sequence gates its mode-enable burst on it). */
+    if (len >= 6){ h3_seen = 1; h3_armed = (B(5)>>6) == 2; h3_heat = B(2) > 0; put(PCMODE, B(5)>>6, "3DH:25D"); pcst_3dh("3DH:25D"); }
     return;
   case 0x2AD: NEED(fam == 2); if (len < 2) return;           /* EVBattCondIndSta d1 b4-5 (Fidel10: 0x15 active); 1 = heating (ultragain) */
     h3_ind = (B(1)>>4)&3; put(PCIND, h3_ind, "3DH:2AD"); pcst_3dh("3DH:2AD"); return;
