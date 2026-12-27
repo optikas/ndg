@@ -565,7 +565,7 @@ if [ "$APS" = 1 ]; then
       cp /etc/shells "$SSHD/shells"; echo "$RSH" >> "$SSHD/shells"
       mount --bind "$SSHD/shells" /etc/shells 2>>"$L" && : > "$SSHD/shells.bound" && echo "  /etc/shells bound (+$RSH, RAM-only)" >>"$L"; fi
     iptables -I INPUT 1 -i "$W0" -s 10.10.0.0/24 -d "$IP" -p tcp --dport 22 -j ACCEPT
-    "$SSHD/dropbear" -D "$SSHD/.ssh" -r "$SSHD/hostkey" -p "$IP:22" -s -g -P "$SSHD/pid" >>"$L" 2>&1; sleep 1
+    "$SSHD/dropbear" -D "$SSHD/.ssh" -r "$SSHD/hostkey" -p "$IP:22" -s -g -E -P "$SSHD/pid" >>"$L" 2>&1 & sleep 1
     [ -f "$SSHD/pid" ] && [ -d "/proc/$(cat "$SSHD/pid")" ] && mark "S5b SSH UP on $IP:22 (key-only; from the hotspot only) host key $("$SSHD/dropbearkey" -y -f "$SSHD/hostkey" 2>/dev/null | sed -n 's/^Fingerprint: //p')" \
       || { mark "S5b SSH FAILED to start (see dropbear lines)"; ap_extra_down; }
   fi
