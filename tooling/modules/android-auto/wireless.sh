@@ -51,7 +51,7 @@ export AA_FAST_START=$FAST   # _aa_pid.sh (here and in bridge-ensure.sh) reads i
 # AA_AP_SSH=1 (full build) -> dropbear on 10.10.0.1:22 while the AP is up, key-only (SSH_PUBKEY from <stick>/ndg-private.conf),
 #   :22 only from 10.10.0.0/24, torn down with the AP.
 APS=$(sv AA_AP_SSH); APS=${AA_AP_SSH:-${APS:-0}}; [ "$(sv DEBUG_TOOLS)" = 1 ] || [ -n "${AA_AP_SSH:-}" ] || APS=0 # developer tool
-APH=$(sv AA_AP_HIDDEN); APH=${AA_AP_HIDDEN:-${APH:-$PROJ_HIDDEN}}; APS=0
+APH=$(sv AA_AP_HIDDEN); APH=${AA_AP_HIDDEN:-${APH:-$PROJ_HIDDEN}}
 ap_extra_down(){ :; }   # no-op unless the ssh module is in this build
 SSHD=/run/.ndg_aa_ssh   # set to the exec-capable tmpfs in S1 (before the unplug watchdog forks)
 ap_extra_down(){
