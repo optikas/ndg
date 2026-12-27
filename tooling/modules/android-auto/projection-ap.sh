@@ -91,7 +91,7 @@ ap_wide(){ [ "${PJ_WIDE:-$(sed -n 's/^PROJ_AP_WIDE=\([01]\).*/\1/p' /tmp/.ndg_se
 # addioCable's traces). 0 = leave both alone.
 net_tune(){
   [ "$(sed -n 's/^AA_NET_TUNE=\([01]\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)" = 0 ] && return 0
-  for _k in rmem_max wmem_max; do _v=$(cat /proc/sys/net/core/$_k 2>/dev/null); [ "${_v:-0}" -lt 4194304 ] && echo 4194304 > /proc/sys/net/core/$_k 2>/dev/null; done
+  for _k in rmem_max wmem_max; do _v=$(cat /proc/sys/net/core/$_k 2>/dev/null); [ "${_v:-0}" -lt 8388608 ] && echo 8388608 > /proc/sys/net/core/$_k 2>/dev/null; done
   if command -v wl >/dev/null 2>&1; then _cr=$(tmo 4 wl -i "$WLAN" chanim_mode 0 2>&1)
   elif [ -x "${NDG_CODE:-/nonexistent}/bin/iap2bt" ]; then _cr=$(tmo 4 "$NDG_CODE/bin/iap2bt" wlcmd "$WLAN" chanim_mode 0 2>&1)
   else _cr="no wl / iap2bt"; fi

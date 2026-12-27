@@ -767,7 +767,7 @@ static int net_tune_on(void) {
 static int lf_rcvtimeo_on(void);
 static unsigned long TUNED[16]; static int TUNED_RB[16], NTUNED;   /* socket inode + the buffer size it got */
 static int tune_fd(int fd, int est) {
-    int one = 1, rb = 2 * 1024 * 1024, pr = 5, tos = 0x88, bad = 0;
+    int one = 1, rb = 4 * 1024 * 1024, pr = 5, tos = 0x88, bad = 0;
     bad += setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rb, sizeof rb) != 0;
     bad += setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one) != 0;
     bad += setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos) != 0;          /* first: IP_TOS also resets the priority */
@@ -832,12 +832,18 @@ static volatile int LF_WL;       /* 1 while DeviceManager's device type is wirel
 static int LF_ON, LF_PING, LF_SOCK, LF_AUD;
 typedef int (*lf_ac_fn)(void *, unsigned, unsigned, unsigned); static lf_ac_fn lf_o_ac;
 static int lf_devtype(void);
+static int lf_num(const char *key, int def){        /* setting from /tmp/.ndg_settings.conf (AA_AUDIO_WINDOW, AA_PING_LOG_MS) */
+    const char *e = getenv(key); if (e && *e) return atoi(e);
+    FILE *f = fopen("/tmp/.ndg_settings.conf", "r"); char ln[160]; int v = def; size_t kl = strlen(key);
+    if (f) { while (fgets(ln, sizeof ln, f)) if (!strncmp(ln, key, kl) && ln[kl] == '=') v = atoi(ln + kl + 1); fclose(f); }
+    return v; }
 static int hk_lf_ac(void *sink, unsigned rate, unsigned bits, unsigned ch) {
     if (sink) {
         int32_t *p = (int32_t *)((char *)sink + 0x20), cur = 0; int dt = lf_devtype();
+        int win = lf_num("AA_AUDIO_WINDOW", 16); if (win < 2) win = 2; if (win > 64) win = 64;
         if (dt == 0) lg("link fix: audio sink %u Hz %u ch on a cable session - window left alone", rate, ch);
         else if (sread((uintptr_t)p, &cur, 4) || cur != 1) lg("link fix: audio sink %u Hz %u ch: the window field reads %d, not the factory 1 -> left alone", rate, ch, (int)cur);
-        else { *p = 16; lg("link fix: audio sink %u Hz %u-bit %u ch: unacknowledged-packet window 1 -> 16", rate, bits, ch); }
+        else { *p = win; lg("link fix: audio sink %u Hz %u-bit %u ch: unacknowledged-packet window 1 -> %d (AA_AUDIO_WINDOW)", rate, bits, ch, win); }
     }
     return lf_o_ac(sink, rate, bits, ch);
 }
@@ -870,6 +876,14 @@ static int hk_lf_st(void *self, int *key, long ms, void (*cb)(int, void *), void
 }
 static long hk_lf_ct(void *self, long rtt, long sent) {
     if (rtt < 0) rtt = 0;                       /* a ping sent on the old clock, answered on the new one */
+    else {
+        long th = lf_num("AA_PING_LOG_MS", 250);   /* diagnostics: log normal-but-slow ping answers (AA_PING_LOG_MS; 0 = off) */
+        if (LF_WL && th > 0 && rtt > th && rtt <= LF_PING_WIRED_MS) {
+            static unsigned nl; unsigned kk = __atomic_add_fetch(&nl, 1, __ATOMIC_RELAXED);
+            if (kk <= 120 || kk % 10 == 0) lg("link fix: ping answer %ld ms over %ld ms (#%u)", rtt, th, kk);
+        }
+    }
+    if (rtt < 0) rtt = 0;
     else if (LF_WL && rtt > LF_PING_WIRED_MS && rtt <= LF_PING_WIFI_MS) {
         static unsigned n; unsigned k = __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED);
         if (k <= 30 || k % 50 == 0) lg("link fix: slow ping answer %ld ms tolerated (#%u; the factory limit is %ld ms)", rtt, k, LF_PING_WIRED_MS);
