@@ -552,12 +552,13 @@ iptables -S INPUT 2>/dev/null | head -5 >>"$L"
 if [ "$APS" = 1 ]; then
   sec "S5b SSH on the AA hotspot ($IP:22, key-only, AP subnet only)"
   PRIV="$USB_ROOT/ndg-private.conf"; KEY=$(sed -n 's/^SSH_PUBKEY=//p' "$PRIV" 2>/dev/null | head -n 1 | tr -d '"\\\r')
+  PRIV="$USB_ROOT/ndg-private.conf"; KEY2=$(sed -n 's/^SSH_PUBKEY2=//p' "$PRIV" 2>/dev/null | head -n 1 | tr -d '"\\\r')
   if [ ! -f "$BIN/dropbear" ] || [ ! -f "$BIN/dropbearkey" ]; then mark "S5b SSH SKIPPED: no dropbear on this stick (full build only)"
   elif [ -z "$KEY" ]; then mark "S5b SSH SKIPPED: no SSH_PUBKEY in ndg-private.conf (we never ship a key)"
   else
     ap_extra_down; mkdir -p "$SSHD/.ssh"; chmod 700 "$SSHD" "$SSHD/.ssh"
     stage_cp "$BIN/dropbear" "$SSHD/dropbear"; stage_cp "$BIN/dropbearkey" "$SSHD/dropbearkey"; chmod 755 "$SSHD/dropbear" "$SSHD/dropbearkey"
-    echo "$KEY" > "$SSHD/.ssh/authorized_keys"; chmod 600 "$SSHD/.ssh/authorized_keys"
+    { echo "$KEY"; [ -n "$KEY2" ] && echo "$KEY2"; } > "$SSHD/.ssh/authorized_keys"; chmod 600 "$SSHD/.ssh/authorized_keys"
     run 15 "$SSHD/dropbearkey" -t ed25519 -f "$SSHD/hostkey"
     # dropbear rejects root unless root's shell is listed in /etc/shells: RAM-only bind of a copy that lists it
     RSH=$(grep '^root:' /etc/passwd 2>/dev/null | cut -d: -f7)
