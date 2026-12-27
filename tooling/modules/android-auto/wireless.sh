@@ -145,7 +145,7 @@ D=/run/ndg_aa; CMD=$D/cmd; VCMD=$D/vbtd_cmd; NLOG=$D/native.log; VLOG=$D/vbtd.lo
 # used a random key, and CarPlay then refused the shared AP as "different config")
 [ -n "$PJ_PSK" ] || PJ_PSK=$(tr -cd 'A-Za-z0-9' 2>/dev/null <"$USB_ROOT/.ndg_aa_psk" | head -c 32); [ ${#PJ_PSK} -ge 12 ] || PJ_PSK=""
 PJ_SSID="${PJ_SSID:-$PROJ_SSID}"; [ -n "$PJ_PSK" ] || PJ_PSK=$(tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 16)   # random fallback: the phone gets the key over BT (WifiInfo) each connection; payload.sh exports a per-stick one
-[ ${#PJ_PSK} -ge 8 ] || PJ_PSK="ndg$(cat /proc/sys/kernel/random/uuid 2>/dev/null | tr -d '-' | head -c 13)"; CH="${PJ_CH:-$PROJ_CH}"; FREQ=$((5000 + CH * 5))
+[ ${#PJ_PSK} -ge 8 ] || PJ_PSK="ndg$(cat /proc/sys/kernel/random/uuid 2>/dev/null | tr -d '-' | head -c 13)"; CH="${PJ_CH:-$PROJ_CH}"; FREQ=$((5000 + CH * 5)); [ "$CH" -le 14 ] && FREQ=$((2407 + CH * 5))   # 2.4 GHz ch 1..14 (PROJ_AP_CH=6)
 PJ_WAIT="${PJ_WAIT:-0}"; PJ_HOLD="${PJ_HOLD:-86400}"; # : 0 = wait until phone/STOP; hold = until unplug / STOP
 case "$PJ_WAIT" in ''|*[!0-9]*) PJ_WAIT=0;; esac
 IP=10.10.0.1; W0=wlan0
