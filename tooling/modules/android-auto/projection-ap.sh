@@ -129,7 +129,7 @@ start_ap(){
   start_ap1 "$@" 0
 }
 start_ap1(){
-  ssid=$1; psk=$2; ch=$3; bb=$4; hidden=${5:-0}; wide=${6:-0}; freq=$((5000 + ch * 5))
+  ssid=$1; psk=$2; ch=$3; bb=$4; hidden=${5:-0}; wide=${6:-0}; freq=$((5000 + ch * 5)); [ "$ch" -le 14 ] && freq=$((2407 + ch * 5))
   [ -d "/sys/class/net/$WLAN" ] || { grep -qi bcmdhd /proc/modules 2>/dev/null || modprobe bcmdhd 2>/dev/null; n=0; while [ ! -d "/sys/class/net/$WLAN" ] && [ "$n" -lt 30 ]; do sleep 1; n=$((n+1)); done; }
   [ -d "/sys/class/net/$WLAN" ] || { echo "no wlan0 device"; return 1; }
   command -v wl >/dev/null 2>&1 && { tmo 4 wl -i "$WLAN" country "$(ap_country)" >/dev/null 2>&1; [ "$wide" = 1 ] || tmo 4 wl -i "$WLAN" chanspec "$ch/20" >/dev/null 2>&1; }
