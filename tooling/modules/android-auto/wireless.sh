@@ -256,6 +256,14 @@ mark(){ _up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null); _up=${_up:-0}
 # (station signal, tx/rx bitrate, retries, failed frames, packet counters, /proc/net/wireless quality). Correlate with the
 # helper's "slow ping answer" lines in native.log to tell a radio/coexistence stall from a phone-side pause.
 link_diag(){ [ "$(sv AA_LINK_DIAG)" = 1 ] || return 0
+  # the car's AP runs on Broadcom dhd: iw (cfg80211) prints NO station dump there (2026-12-27: every LINK line was empty).
+  # wl -i wlan0 sta_info <mac> is the driver's own view; log it compact (values are truncated, MACs scrubbed).
+  _m=$(T 4 wl -i "$W0" assoclist 2>/dev/null | awk '{print $NF; exit}')
+  _wl=""; _rr=""
+  if [ -n "$_m" ]; then
+    _rr=$(T 4 wl -i "$W0" rssi "$_m" 2>/dev/null | tr '\n' ' ' | cut -c1-24)
+    _wl=$(T 4 wl -i "$W0" sta_info "$_m" 2>/dev/null | tr '\n' ' ' | tr -s ' \t' ' ' | cut -c1-420)
+  fi
   _sd=$(T 4 iw dev "$W0" station dump 2>/dev/null | awk '
     /signal:/ && !s { s=$2 }
     /tx bitrate:/ && !tb { for(i=1;i<=NF;i++) if($i=="bitrate:"){ tb=$(i+1); break } }
@@ -264,9 +272,9 @@ link_diag(){ [ "$(sv AA_LINK_DIAG)" = 1 ] || return 0
     /tx failed:/ && !tf { tf=$NF }
     /tx packets:/ && !tp { tp=$NF }
     /rx packets:/ && !rp { rp=$NF }
-    END { printf "sig=%s dBm tx=%s rx=%s Mbit txretry=%s txfail=%s txpkts=%s rxpkts=%s", s,tb,rb,tr,tf,tp,rp }')
+    END { if (s!="") printf "sig=%s dBm tx=%s rx=%s Mbit txretry=%s txfail=%s txpkts=%s rxpkts=%s", s,tb,rb,tr,tf,tp,rp }')
   _pw=$(awk 'NR>2 && $1 ~ /^wlan0:/ { printf "qual=%s lvl=%s noise=%s", $3, $4, $5 }' /proc/net/wireless 2>/dev/null)
-  echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) LINK $_sd $_pw" | ndg_scrub >>"$L"; }
+  echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) LINK $_sd $_pw rssi=$_rr WL:[$_wl]" | ndg_scrub >>"$L"; }
 aa_timings(){ [ -n "$_TIMED" ] && return 0; _TIMED=1; [ "$MODE" = full ] || return 0; [ -f "$L" ] || return 0
   { echo "===== AA start timing: gap before each step (from the up= marks) ====="
     awk '/^### up=/ { up=$2; sub(/^up=/,"",up); up=up+0

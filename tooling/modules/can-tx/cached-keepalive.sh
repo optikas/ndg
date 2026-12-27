@@ -11,9 +11,10 @@ stage || { rm -f /tmp/.ndg_micomicache.pid; exit 4; }
 CH=""
 trap 'kill "$CH" 2>/dev/null; rm -f /tmp/.ndg_micomicache.pid; exit 0' TERM INT
 while [ ! -f /tmp/.ndg_nousb ]; do
-  "$CS_BIN" cached --log "$LOG" --for 3600 &
+  "$CS_BIN" --log "$LOG" cached --for 3600 &
   CH=$!
   wait "$CH"; rc=$?
+  echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) [cached-keepalive] CANService cached exited rc=$rc"
   [ "$rc" = 0 ] || break     # killed (SIGTERM) or error -> do not restart
   sleep 1
 done
