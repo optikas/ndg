@@ -1683,13 +1683,16 @@ static int nav_follow(int for_s){
         g_cur_src=n.src; }
       if (strncmp(lastwhy,"GO",2)){ logf_("nav-follow: GO - %s",why); snprintf(lastwhy,sizeof lastwhy,"GO"); textoff=0; destlog=0; }
       /* 3D-High ROUTE STATE (Oldcustard 9fe2273): 0x0C7 status 1 before the first arrow, re-asserted every 30 s and at once
-         (>= 2 s apart) when another app's 0x0C7 replaced ours; not while the precond relay holds its own status-2 frame */
+         (>= 2 s apart) when another app's 0x0C7 replaced ours; not while the precond relay holds its own status-2 frame,
+         and NOT while the manual precond-timer runs: on the 2026-12-27 car session the 30 s re-assert of status 1
+         (0x0C7 FF 00 00 20 ..) landed 6 s / 13 s after the manual start burst and cancelled the preconditioning each time;
+         the one run without navigation (14:14) heated the battery. The timer's own 0x0C7 replaces the route state. */
       if (g_fam3d || g_cls3d){
         int rs_over=0; { uint8_t hb[8]; char hs[64]; static const uint8_t RS_ON_W[8]={0xFF,0,0,0x20,0,0,0,0}; long ht;
           if (g_rs_on && cyc-t_rs>=2000 && hu_over("c7",0x0C7,w_rs,hb,hs,&ht) && memcmp(hb,RS_ON_W,8) && hb[0]!=0x00){ rs_over=1;
             if (rs_over_log < 50){ rs_over_log++; logf_("nav-follow: another app sent route state 0x0C7 [%02X %02X %02X %02X %02X %02X %02X %02X] over ours - re-sending ours",
                                                         hb[0],hb[1],hb[2],hb[3],hb[4],hb[5],hb[6],hb[7]); } } }
-        if (setting_int("AA_TBT_ROUTE_STATE",1)==1 && !pc_on && (!g_rs_on || rs_over || cyc-t_rs>=RS_REASSERT_MS)){
+        if (setting_int("AA_TBT_ROUTE_STATE",1)==1 && !pc_on && !ptimer_active() && (!g_rs_on || rs_over || cyc-t_rs>=RS_REASSERT_MS)){
           char wr[200]; int re = g_rs_on;
           snprintf(wr,sizeof wr,"nav-follow route state %s (0x0C7 status 1 = route active, no station; as AppNavi at route start)",
                    rs_over?"RE-ASSERT: another app cleared it":re?"re-assert":"ACTIVE");
