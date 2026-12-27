@@ -99,6 +99,8 @@ car's Energy screen) on every change: 0x1B/0x1C (2.7-2.8 kW) while heating, 0 ot
 recording (winter, no fast charge). `BT_CHILLER` = 1 while it is > 0. No separate chiller-valve flag was found; to
 confirm, record a DC fast charge on a warm day or a hot battery.
 
+**3D-High motor split (MG1KW / MG2KW).** Signed 10-bit kW each: `v = B5 + (B6&3)*256`, v>511 -> v-1024, `0x1FF` = invalid. MG1 = can0/can1 0x253 (`MCU_MG1PowerAvnKwValue`), MG2 = can0 0x2D8 (`MCU_Mg2PwrAvnKwVal`); `KW` stays MG1+MG2. IONIQ 5 AWD 2026-12-27 drive: MG1 -64..+103 kW, MG2 -26..+40 kW (MG1 = the big one, likely the rear motor; MG2 likely front; confirm with a Sport/AWD-mode log).
+
 **Motor power on can1 (0x524 B6B7).** Signed, ×1/64 kW, 10 Hz: 1280 = 20 kW, 3008 = 47 kW, −704 = −11 kW against the
 0x57D values at the same moments; over all 2778 0x57D frames of the drive it is within 1 kW of the latest 0x524 in 60 %
 (0x57D is 1 kW-quantised and sent on change, 0x524 at 10 Hz; the rest differ by timing). B0B1 = pack V (1 V). The old
