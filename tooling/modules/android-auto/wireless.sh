@@ -695,6 +695,31 @@ case "$got" in
       echo "$_me" > /run/ndg_projection_ap/owners/aa 2>/dev/null
       # 2 s steps (was 10): Stop / restart answer within ~2 s. Also ends when AppProjection is gone (restart-projection,
       # a crash): the helper and the phone session died with it, and a hold kept alive after that showed "connected".
+      # AA link stats (AA_LINK_DIAG=1): 1 s sampler into RAM (/tmp/.ndg_aa_stats.csv: epoch uptime rssi txpkts txfail rxpkts load1),
+      # flushed to the stick every 60 s and at the end; the last sample is shown on the Android Auto page (/tmp/.ndg_aa_link.now).
+      echo $$ > /tmp/.ndg_aa_hold.pid; _hpid=$$
+      printf 'epoch uptime_s rssi_dbm tx_total_pkts tx_failures rx_data_pkts load1\n' >> "$OUT/aa_link_stats.csv" 2>/dev/null
+      ( _sf=/tmp/.ndg_aa_stats.csv; _o=0; : > "$_sf"
+        while [ -d "/proc/$P" ] && [ -d "/proc/$_hpid" ] && [ ! -f "$STOPF" ]; do
+          _m=$(T 2 wl -i "$W0" assoclist 2>/dev/null | awk '{print $NF; exit}')
+          _r="-"; _tp="-"; _tf="-"; _rp="-"
+          if [ -n "$_m" ]; then
+            _r=$(T 2 wl -i "$W0" rssi "$_m" 2>/dev/null | tr -d ' \n\r'); _r=${_r:--}
+            _si=$(T 2 wl -i "$W0" sta_info "$_m" 2>/dev/null | tr '\n' ' ')
+            _tp=$(echo "$_si" | sed -n 's/.*tx total pkts: *\([0-9]*\).*/\1/p'); _tp=${_tp:--}
+            _tf=$(echo "$_si" | sed -n 's/.*tx failures: *\([0-9]*\).*/\1/p'); _tf=${_tf:--}
+            _rp=$(echo "$_si" | sed -n 's/.*rx data pkts: *\([0-9]*\).*/\1/p'); _rp=${_rp:--}
+          fi
+          _la=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null); _la=${_la:--}; _up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null); _up=${_up:--}
+          echo "$(date +%s) $_up $_r $_tp $_tf $_rp $_la" >> "$_sf"
+          printf '%s dBm · tx %s · fail %s · rx %s · load %s' "$_r" "$_tp" "$_tf" "$_rp" "$_la" > /tmp/.ndg_aa_link.now
+          _l=$(wc -l < "$_sf" 2>/dev/null); _l=${_l:-0}
+          if [ $((_l - _o)) -ge 60 ]; then tail -n +$((_o+1)) "$_sf" >> "$OUT/aa_link_stats.csv" 2>/dev/null; _o=$_l; fi
+          sleep 1
+        done
+        _l=$(wc -l < "$_sf" 2>/dev/null); _l=${_l:-0}
+        [ "$_l" -gt "$_o" ] && tail -n +$((_o+1)) "$_sf" >> "$OUT/aa_link_stats.csv" 2>/dev/null
+        rm -f /tmp/.ndg_aa_link.now ) </dev/null >/dev/null 2>&1 &
       s=0; while [ $s -lt "$PJ_HOLD" ]; do sleep 2; s=$((s+2)) # : no longer ends on unplug (Stop / reboot do)
         [ -d "/proc/$P" ] || break
         [ $((s % 10)) = 0 ] || { [ -f "$STOPF" ] && break; continue; }
@@ -713,6 +738,7 @@ case "$got" in
         # once a minute: native.log / vbtd.log to the stick when they grew (a car switched off mid-drive keeps them)
         if [ $((s % 60)) = 0 ]; then _lz=$(wc -c < "$NLOG" 2>/dev/null); [ "${_lz:-0}" != "$_lc" ] && { _lc=$_lz; ndg_scrub_cp "$NLOG" "$OUT/native.log"; ndg_scrub_cp "$VLOG" "$OUT/vbtd.log"; }; fi
       done
+      rm -f /tmp/.ndg_aa_hold.pid
       teardown "hold ended after ${s}s"; mark "session ended" ) >/dev/null 2>&1 </dev/null &
     # before this short-lived process exits (and its AP owner record goes stale), wait for the hold
     # process to take over owners/aa so a concurrent CarPlay acquire/release never GCs the AA reference

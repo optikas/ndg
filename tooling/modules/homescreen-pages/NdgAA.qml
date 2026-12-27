@@ -16,6 +16,7 @@ Item {
     // ---- settings (optimistic local copy; refreshed from /tmp/.ndg_settings.conf) ----
     property var set: ({ AA_WIRELESS_AUTO: 0, AA_DPI: 240 })
     property string aaStatus: ""
+    property string linkNow: ""        // live link stats from the 1 s sampler (wireless.sh): rssi, tx, fail, rx, load
     property string ssid: "InsterAA"     // the shared hotspot's name this boot (android-auto/projection-config.sh: <car>AA)
     property string pending: ""
     function km(m) { return m < 0 ? "--" : (m > 900 ? (m / 1000).toFixed(1) + " km" : m + " m") }
@@ -60,6 +61,7 @@ Item {
         })
         readFile("/tmp/.ndg_aa_status", function(t) { pg.aaStatus = t.replace(/\s+$/, "") })
         readFile("/tmp/.ndg_aa_ssid", function(t) { var v = t.replace(/[^A-Za-z0-9._-]/g, ""); if (v !== "") pg.ssid = v })
+        readFile("/tmp/.ndg_aa_link.now", function(t) { pg.linkNow = String(t || "").replace(/\s+/g, " ").trim() })
         readFile("/tmp/.ndg_aa_session", function(t) {
             var p = String(t).trim().split(/\s+/)
             pg.sess = (p.length >= 3 && /^(wired|wireless|none)$/.test(p[0]))
@@ -115,7 +117,7 @@ Item {
     Column { id: cards; x: 0; y: 52; spacing: 12
     // ---------------- wireless ----------------
     NdgCard {
-        width: pg.cw; height: pg.r1h; title: pg.noWifi ? "Android Auto" : "Wireless Android Auto"; note: pg.noWifi ? "no Wi-Fi on this head unit" : "hotspot " + pg.ssid + " · 5 GHz"
+        width: pg.cw; height: pg.r1h; title: pg.noWifi ? "Android Auto" : "Wireless Android Auto"; note: pg.noWifi ? "no Wi-Fi on this head unit" : "hotspot " + pg.ssid + " · 5 GHz" + (pg.linkNow !== "" ? " · " + pg.linkNow : "")
         accent: pg.phoneOn || pg.sessKind === "wired" || pg.sessKind === "wireless"
         help: "Uses the car's own Android Auto receiver over the shared 5 GHz projection hotspot (" + pg.ssid + "). Parked, phone paired over Bluetooth: tap Start now, then open Android Auto on the phone. While either wireless projection owns the hotspot, the car's own Wi-Fi client is off. Stop Android Auto leaves it up if CarPlay is active; otherwise Wi-Fi returns to normal. Pulling the stick does not stop it. A phone on the USB cable shows here as Connected (USB)."
         Row { x: 0; y: 0; spacing: 8; width: parent.width
