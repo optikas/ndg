@@ -310,6 +310,7 @@ teardown(){
   while iptables -D INPUT -p tcp --dport 5288 -j DROP 2>/dev/null; do :; done
   while iptables -D INPUT -i "$W0" -s 10.10.0.0/24 -p icmp -j ACCEPT 2>/dev/null; do :; done
   ap_extra_down
+  [ -f /tmp/.ndg_aa_sta2 ] && { iw dev wlan1 del 2>/dev/null; rm -f /tmp/.ndg_aa_sta2; }
   sh "$NDG_MODS/android-auto/projection-ap.sh" release aa >>"$L" 2>&1
   # our one-instance lock: released by whoever ends the session (bring-up process or hold subshell)
   _lp=$(cat "$LOCKP" 2>/dev/null); { [ "$_lp" = "$$" ] || [ "$_lp" = "${_me:-x}" ]; } && rm -f "$LOCKP"
@@ -545,6 +546,14 @@ fi
 [ "$_apok" = 1 ] || { chk_stop S4; mark "STOP: shared AP setup failed (see the projection-ap lines above)"; teardown ap-start; finish 7; }
 BSSID=$(tr 'A-F' 'a-f' < /sys/class/net/$W0/address 2>/dev/null)
 mark "S4 AP-ENABLED shared AP ready $PJ_SSID bssid=$(ndg_hash "$BSSID" mac) (AA owns a reference)"
+# S4b: keep an idle second interface (wlan1, managed, NOT associated) next to the AP. On the car 2026-12-27/28 the ~79 s
+# stalls (3-9 s: AA ping answers queued, ssh froze, loadavg dropped) disappeared while wlan1 existed as managed (even
+# unassociated) and came back as soon as wlan1 was gone (WIFI_DUAL watch killed). AA_AP_STA2=0 disables; no association, no
+# channel change (WIFI_DUAL's wlan1 to a home network dropped AA on a drive).
+if [ "$(sv AA_AP_STA2)" != 0 ] && [ ! -d /sys/class/net/wlan1 ] && command -v iw >/dev/null 2>&1; then
+  if iw dev "$W0" interface add wlan1 type managed 2>>"$L"; then ip link set wlan1 up 2>>"$L"; : > /tmp/.ndg_aa_sta2; mark "S4b idle managed wlan1 created next to the AP (AA_AP_STA2=1, no association)"
+  else mark "S4b could not create idle wlan1 (AA_AP_STA2=1)"; fi
+fi
 
 sec "S5 firewall: :5288 only from the AP subnet; DHCP on $W0"
 iptables -I INPUT 1 -p tcp --dport 5288 -j DROP
