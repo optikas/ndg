@@ -308,6 +308,7 @@ teardown(){
     org.bluez.Adapter.Adapter.v2_0.StopListenSPP string:"$AAUUID" string:"Android Auto" >>"$L" 2>&1
   while iptables -D INPUT -i "$W0" -p tcp --dport 5288 -s 10.10.0.0/24 -j ACCEPT 2>/dev/null; do :; done
   while iptables -D INPUT -p tcp --dport 5288 -j DROP 2>/dev/null; do :; done
+  while iptables -D INPUT -i "$W0" -s 10.10.0.0/24 -p icmp -j ACCEPT 2>/dev/null; do :; done
   ap_extra_down
   sh "$NDG_MODS/android-auto/projection-ap.sh" release aa >>"$L" 2>&1
   # our one-instance lock: released by whoever ends the session (bring-up process or hold subshell)
@@ -549,6 +550,7 @@ sec "S5 firewall: :5288 only from the AP subnet; DHCP on $W0"
 iptables -I INPUT 1 -p tcp --dport 5288 -j DROP
 iptables -I INPUT 1 -i "$W0" -p tcp --dport 5288 -s 10.10.0.0/24 -j ACCEPT
 iptables -S INPUT 2>/dev/null | head -5 >>"$L"
+iptables -I INPUT 1 -i "$W0" -s 10.10.0.0/24 -p icmp -j ACCEPT   # ping from the AP subnet (diagnostics: laptop -> head unit, laptop -> phone)
 
 # >>> mod:ssh
 # ---- optional SSH on the AA hotspot (AA_AP_SSH=1). Same patched dropbear + key-only auth as payload.sh's home SSH. ----
