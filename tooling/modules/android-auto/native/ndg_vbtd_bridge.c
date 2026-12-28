@@ -104,7 +104,7 @@ typedef unsigned char (*ioctl_fn)(unsigned char ch, unsigned req, void *param);
 static send_fn bSend; static ioctl_fn uIoctl; static uintptr_t CB, EVVT;
 static uintptr_t A_MAP, A_RECV, A_INVOKE, A_MANAGER;   /* resolved at run time from vbtd-51's symbols */
 static volatile uintptr_t *HOOK_SLOT; static evfn ORIG_RECV; static int ARMED, VALID;
-static char PIN[24];                     /* optional bdaddr pin "aa:bb:…" (lowercase) */
+static char PIN[24];                     /* optional Android Auto bdaddr pin "aa:bb:…" (lowercase); CarPlay is never pinned */
 
 /* bridge state (shared between the BSA RX thread and our worker) */
 static volatile int CONN = -1, CH = -1, SOCK = -1, CP_RX = -1, ACTIVE_KIND = 0;
@@ -140,7 +140,7 @@ static void recv_hook(void *ev) {
             if (CONN >= 0 && !sread(CB + (uintptr_t)CONN * SLOT, active_hdr, sizeof active_hdr))
                 snprintf(active_addr, sizeof active_addr, "%02x:%02x:%02x:%02x:%02x:%02x", active_hdr[3], active_hdr[4], active_hdr[5], active_hdr[6], active_hdr[7], active_hdr[8]);
             if (ACTIVE_KIND && service_kind(svc) == ACTIVE_KIND && !strcmp(active_addr, addr) &&
-                (!PIN[0] || strcmp(PIN, addr) == 0) && data && len && len < 65536) {
+                (ACTIVE_KIND != 1 || !PIN[0] || strcmp(PIN, addr) == 0) && data && len && len < 65536) {
                 static uint8_t buf[65536];
                 if (!sread(data, buf, len)) {
                     if (ACTIVE_KIND == 1 && SOCK >= 0) {
@@ -213,7 +213,7 @@ static int find_projection_slot(int verbose) {
         str_read(s + 0x90, svc, sizeof svc);
         char a[24]; snprintf(a, sizeof a, "%02x:%02x:%02x:%02x:%02x:%02x", hdr[3], hdr[4], hdr[5], hdr[6], hdr[7], hdr[8]);
         int kind = service_kind(svc);
-        int projection = kind && (!PIN[0] || strcmp(PIN, a) == 0);
+        int projection = kind && (kind != 1 || !PIN[0] || strcmp(PIN, a) == 0);   /* pin = Android Auto only (CarPlay never pinned) */
         if (verbose) lg("  slot %d: in_use opened=%d bd=%s uipc_ch=%d svc='%s'%s", i, hdr[1], a, hdr[12], svc,
                         projection ? (kind == 1 ? "  <- Android Auto" : "  <- CarPlay iAP2") : "");
         if (projection && hdr[1] && hit < 0) { hit = i; CH = hdr[12]; ACTIVE_KIND = kind; }

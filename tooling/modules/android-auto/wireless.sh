@@ -238,7 +238,7 @@ spp_keepalive(){ _kai=${AA_SPP_KEEPALIVE:-15}; [ "$_kai" -gt 0 ] 2>/dev/null || 
   if [ -n "$_cpw" ] && [ -d "/proc/$_cpw" ]; then [ "${_kacp:-0}" = 1 ] || { _kacp=1; echo "  S9 keepalive paused: CarPlay is running (pid $_cpw)" >>"$L"; }; return 0; fi
   _cv=$(pidof1 vbtd-51)
   if [ -n "$_cv" ] && [ "$_cv" != "$V" ]; then mark "S9 keepalive: vbtd restarted (pid $V -> $_cv) - re-arming the shared bridge"
-    run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES"; V=$_cv; fi
+    run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES" "$AA_PIN"; V=$_cv; fi
   _kr=/tmp/.ndg_aa_ka.$$
   T 2 dbus-send --session --type=method_call --print-reply --reply-timeout=700 --dest=org.bluez.Adapter.Adapter.v2_0_lge1 /lge1 \
     org.bluez.Adapter.Adapter.v2_0.ListenSPP string:"$AAUUID" string:"Android Auto" >"$_kr" 2>&1
@@ -443,6 +443,24 @@ sha256sum "$STG"/* >>"$L" 2>&1
 # its rc to $BGD/<ap|br>; joined (bounded) before S6 / S8, and by teardown() so a release never races an acquire.
 # The bridge is the same shared one CarPlay arms on its own at plug: armed before the native 'start' it simply retries
 # its connect to spp.sock until the phone's SPP opens (bridge: connect ... retrying).
+# ---- phone pin (which paired phone gets the session - see android-auto/phone.sh) ----
+# /tmp/.ndg_aa_pin_force = an explicit switch target (phone.sh switch), used once for this start;
+# else the stick preference ndg-aa-phone.conf PREF_BT=<mac>, pinned only while that phone is connected to the car over
+# Bluetooth (so a second paired phone is served when the preferred one is not in the car).
+AA_PIN=""
+if [ "$MODE" = full ]; then
+  _fm=$(tr -cd '0-9a-f:' < /tmp/.ndg_aa_pin_force 2>/dev/null | head -c 17); rm -f /tmp/.ndg_aa_pin_force
+  case "$_fm" in
+    [0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) AA_PIN=$_fm; echo "  phone pin: forced $_fm (manual switch)" >>"$L";;
+  esac
+  if [ -z "$AA_PIN" ]; then
+    _pm=$(sed -n 's/^PREF_BT=//p' "$USB_ROOT/ndg-aa-phone.conf" 2>/dev/null | head -n 1 | tr -d '"\r ' | tr 'A-F' 'a-f')
+    if [ -n "$_pm" ] && sh "$NDG_MODS/android-auto/phone.sh" connected "$_pm"; then
+      AA_PIN=$_pm; echo "  phone pin: preferred $_pm ($(sh "$NDG_MODS/android-auto/phone.sh" name "$_pm" 2>/dev/null)) is connected - pinned" >>"$L"
+    else [ -n "$_pm" ] && echo "  phone pin: preferred $_pm is not connected to the car - any paired phone" >>"$L"; fi
+  fi
+  [ -n "$AA_PIN" ] && mark "phone pin: serving only $AA_PIN for this session"
+fi
 BGD=""
 bg_rc(){ _bw=0; while [ ! -f "$BGD/$1" ] && [ "$_bw" -lt $(($2*4)) ]; do sleep 0.25; _bw=$((_bw+1)); done; cat "$BGD/$1" 2>/dev/null || echo 124; }
 if [ "$FAST" = 1 ] && [ "$MODE" = full ]; then
@@ -454,7 +472,7 @@ if [ "$FAST" = 1 ] && [ "$MODE" = full ]; then
       [ -f "$STOPF" ] && break
       [ "$_try" = 1 ] && echo "### S4 shared AP not up after attempt 1 - retrying once" >>"$L"
     done; echo "$_r" > "$BGD/ap" ) </dev/null >/dev/null 2>&1 &
-  ( run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES"; echo "$?" > "$BGD/br" ) </dev/null >/dev/null 2>&1 &
+  ( run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES" "$AA_PIN"; echo "$?" > "$BGD/br" ) </dev/null >/dev/null 2>&1 &
 fi
 
 # AA session type for the hub (contract in android-auto/_aa_session_watch.sh: /tmp/.ndg_aa_session = "<wired|wireless|none> <since> <updated>")
@@ -660,7 +678,7 @@ V=$(pidof1 vbtd-51); [ -n "$V" ] || V=$(for p in /proc/[0-9]*; do [ "$(readlink 
 echo "  vbtd-51 pid=$V smack=$(cat /proc/$V/attr/current 2>/dev/null)" >>"$L"
 if [ -n "$BGD" ]; then _r=$(bg_rc br 50); echo "  background bridge-ensure rc=$_r" >>"$L"; rm -rf "$BGD"; BGD=""   # fast: joined
 else
-run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES"
+run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES" "$AA_PIN"
 fi
 grep -q "bridge: armed for Android Auto + CarPlay" "$L" || { mark "STOP: vbtd bridge injection/validation/arm failed"; ndg_scrub < "$VLOG" >>"$L" 2>/dev/null; teardown bridge; finish 11; }
 mark "S7 shared vbtd bridge ARMED"
@@ -746,7 +764,9 @@ case "$got" in
     # 20 s later: what the factory did with this session (notice / IsAgreed / pending video focus / AA in front)
     # + the car's own DLT lines about the notice (who set the stored flag to 1: handleSystemDefaultSet = a "default set"
     #   D-Bus broadcast, onNotifyFactoryReset = factory reset; and what AppProjection did: init popup / video focus)
-    _bt=$(sed -n "s/.*in_use opened=1 bd=\([0-9a-f:]*\).*<- AA.*/\1/p" "$VLOG" 2>/dev/null | tail -n 1)
+    _bt=$(sed -n "s/.*in_use opened=1 bd=\([0-9a-f:]*\).*<- Android Auto.*/\1/p" "$VLOG" 2>/dev/null | tail -n 1)
+    sh "$NDG_MODS/android-auto/phone.sh" name "${_bt:-}" > /tmp/.ndg_aa_pname 2>/dev/null
+    printf '%s|%s\n' "${_bt:-?}" "$(cat /tmp/.ndg_aa_pname 2>/dev/null)" > /tmp/.ndg_aa_phone 2>/dev/null; rm -f /tmp/.ndg_aa_pname
     echo "### AA_IDENTITY bt=$(ndg_hash "${_bt:-?}" mac) $(grep 'AA_IDENTITY wpp' "$NLOG" 2>/dev/null | tail -n 1 | sed 's/.*AA_IDENTITY wpp //' | ndg_scrub) ap=$PJ_SSID/$(ndg_hash "$BSSID" mac) (fixed SSID, per-stick PSK, BSSID = wlan0 MAC, hidden=$APH)" >>"$L"   # log only: the status line keeps "PHONE CONNECTED"
     ( sleep 20; send "$CMD" aastate; sleep 2; grep -E "aawatch|autoopen|aastate|AA_IDENTITY" "$NLOG" 2>/dev/null | tail -n 14 | ndg_scrub >>"$L"; ndg_scrub_cp "$NLOG" "$OUT/native.log"
       probe "76-phone-connected+20s"; dltgrab "phone connected +20s"; sync ) </dev/null >/dev/null 2>&1 &
