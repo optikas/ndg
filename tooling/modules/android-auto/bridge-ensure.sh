@@ -40,8 +40,17 @@ grep -q 'landmarks VALIDATED' /run/ndg_aa/vbtd.log 2>/dev/null || { rm -rf "$LOC
 n=0; while [ "$n" -lt 24 ] && [ ! -p /run/ndg_aa/vbtd_cmd ]; do sleep 0.25; n=$((n+1)); done
 [ "$n" -gt 0 ] && [ -p /run/ndg_aa/vbtd_cmd ] && echo "bridge: command FIFO ready after $((n*250)) ms" >>"$L"
 [ -p /run/ndg_aa/vbtd_cmd ] || { rm -rf "$LOCK"; echo "bridge: command FIFO missing after 6 s (an older bridge build is mapped in vbtd pid $V and cannot re-create it - reboot the head unit once)" >>"$L"; exit 8; }
-echo arm > /run/ndg_aa/vbtd_cmd
-n=0; while [ "$n" -lt 20 ] && ! grep -Eq 'arm: (HOOKED|already)' /run/ndg_aa/vbtd.log 2>/dev/null; do sleep 0.25; n=$((n+1)); done
-if ! grep -Eq 'arm: (HOOKED|already)' /run/ndg_aa/vbtd.log 2>/dev/null; then rm -rf "$LOCK"; echo "bridge: arm refused" >>"$L"; exit 9; fi
+# Optional 4th argument = phone pin (Bluetooth address, aa:bb:cc:dd:ee:ff): the bridge then serves ONLY that phone's
+# Android Auto SPP (an - denotes any; CarPlay is never pinned). wireless.sh picks it from the phone choice (phone.sh).
+PIN="${4:-}"
+case "$PIN" in -|any) PIN="";; esac
+case "$PIN" in
+  [0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+  *) PIN="";;
+esac
+_pw=${PIN:-any}
+if [ -n "$PIN" ]; then echo "arm $PIN" > /run/ndg_aa/vbtd_cmd 2>/dev/null; else echo arm > /run/ndg_aa/vbtd_cmd 2>/dev/null; fi
+n=0; while [ "$n" -lt 20 ] && ! grep -Eq "arm: (HOOKED|already).*pin=${_pw}([^0-9a-f:]|$)" /run/ndg_aa/vbtd.log 2>/dev/null; do sleep 0.25; n=$((n+1)); done
+if ! grep -Eq "arm: (HOOKED|already).*pin=${_pw}([^0-9a-f:]|$)" /run/ndg_aa/vbtd.log 2>/dev/null; then rm -rf "$LOCK"; echo "bridge: arm refused (pin=$_pw)" >>"$L"; exit 9; fi
 rm -rf "$LOCK"
-echo "bridge: armed for Android Auto + CarPlay (pid $V)" >>"$L"
+echo "bridge: armed for Android Auto + CarPlay (pid $V, pin=$_pw)" >>"$L"
