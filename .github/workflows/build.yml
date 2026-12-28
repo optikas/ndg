@@ -82,6 +82,21 @@ jobs:
           files: |
             dist/*.zip
             latest.json
+      # Publish the same ZIPs + latest.json on the orphan branch `dist`: raw.githubusercontent.com serves them with
+      # Access-Control-Allow-Origin: *, so the phone page can fetch() the ZIP and POST it to the head unit (the release
+      # asset CDN does not send CORS headers). One orphan commit, force-pushed per build: only the latest (~7 MB).
+      - name: Publish build ZIPs to the dist branch (raw mirror, CORS)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        run: |
+          set -e
+          VER=$(git describe --tags --match 'v[0-9]*' --abbrev=7)
+          rm -rf /tmp/ndgdist && mkdir -p /tmp/ndgdist && cp dist/*.zip latest.json /tmp/ndgdist/
+          cd /tmp/ndgdist
+          git init -q -b dist .
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "NDG develop $VER"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" dist
       - name: Release notes (this tag's section of CHANGELOG.md)
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
