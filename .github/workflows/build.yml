@@ -37,6 +37,51 @@ jobs:
         with: { name: ndg-stick, path: out/ndg/ }
       - uses: actions/upload-artifact@v4
         with: { name: busybox-gpl-source, path: gpl-source/ }
+      # develop builds: refresh the rolling prerelease tag develop-latest with the zips, latest.json and the recent commit log.
+      # The old release and tag are deleted first so assets from earlier develop builds do not pile up; the action recreates
+      # the tag at target_commitish develop. The main/tag release steps below are untouched.
+      - name: Prerelease cleanup (develop-latest)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete develop-latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+      - name: Prerelease metadata (develop-latest)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        run: |
+          VER=$(git describe --tags --match 'v[0-9]*' --abbrev=7)
+          echo "ver=$VER" > prerelease-body.md
+          echo >> prerelease-body.md
+          echo "Recent changes on develop:" >> prerelease-body.md
+          echo '```' >> prerelease-body.md
+          git log --oneline -20 >> prerelease-body.md
+          echo '```' >> prerelease-body.md
+          python3 - "$VER" <<'PY'
+          import glob, hashlib, json, os, sys, time
+          ver = sys.argv[1]
+          sha = os.environ.get("GITHUB_SHA", "")
+          zips = []
+          for p in sorted(glob.glob("dist/*.zip")):
+              with open(p, "rb") as f:
+                  zips.append({"name": os.path.basename(p), "sha256": hashlib.sha256(f.read()).hexdigest()})
+          data = {"ver": ver, "sha": sha, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "zips": zips}
+          with open("latest.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, separators=(",", ":"))
+              f.write("\n")
+          print(open("latest.json", encoding="utf-8").read())
+          PY
+          cat prerelease-body.md
+      - name: Prerelease (develop-latest)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: develop-latest
+          name: NDG develop-latest
+          target_commitish: develop
+          prerelease: true
+          body_path: prerelease-body.md
+          files: |
+            dist/*.zip
+            latest.json
       - name: Release notes (this tag's section of CHANGELOG.md)
         if: startsWith(github.ref, 'refs/tags/v')
         run: |

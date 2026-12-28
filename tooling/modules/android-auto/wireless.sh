@@ -310,6 +310,9 @@ teardown(){
   while iptables -D INPUT -p tcp --dport 5288 -j DROP 2>/dev/null; do :; done
   while iptables -D INPUT -i "$W0" -s 10.10.0.0/24 -p icmp -j ACCEPT 2>/dev/null; do :; done
   ap_extra_down
+# >>> mod:webui
+  [ -f "$NDG_MODS/webui/web-ui.sh" ] && { L="$L" NDG_CODE="$NDG_CODE" USB_ROOT="$USB_ROOT" sh "$NDG_MODS/webui/web-ui.sh" ap-down >>"$L" 2>&1 || true; }
+# <<< mod:webui
   [ -f /tmp/.ndg_aa_sta2 ] && { iw dev wlan1 del 2>/dev/null; rm -f /tmp/.ndg_aa_sta2; }
   sh "$NDG_MODS/android-auto/projection-ap.sh" release aa >>"$L" 2>&1
   # our one-instance lock: released by whoever ends the session (bring-up process or hold subshell)
@@ -621,6 +624,16 @@ if [ "$APS" = 1 ]; then
   fi
 fi
 # <<< mod:ssh
+# >>> mod:webui
+# phone web interface on the hotspot (WEB_UI=1, developer tools): binds 10.10.0.1:8080 only, torn down with the AP
+if [ "$(sv WEB_UI)" = 1 ] && [ "$(sv DEBUG_TOOLS)" = 1 ] && [ -f "$NDG_MODS/webui/web-ui.sh" ]; then
+  sec "S5c phone web interface (http://$IP:8080)"
+  L="$L" NDG_CODE="$NDG_CODE" USB_ROOT="$USB_ROOT" sh "$NDG_MODS/webui/web-ui.sh" ap-up >>"$L" 2>&1 || true
+  _wp=$(cat /tmp/.ndg_web.pid 2>/dev/null)
+  if [ -n "$_wp" ] && [ -d "/proc/$_wp" ]; then mark "S5c phone web interface UP on http://$IP:8080 (pid $_wp)"
+  else mark "S5c phone web interface failed to start (see the web-ui lines above)"; fi
+fi
+# <<< mod:webui
 
 chk_stop S5
 sec "S6 native session armed (WifiInfo = our AP) - waits for the SPP bridge"

@@ -131,5 +131,9 @@ if [ "$(get CP_CLUSTER_TBT)" = 1 ] && [ -n "$_cpw" ] && [ -d "/proc/$_cpw" ] && 
   ( sh "$NDG_MODS/aa-cluster-tbt/follow.sh" start ) >/dev/null 2>&1 </dev/null & echo "CarPlay -> cluster: CP_CLUSTER_TBT=1 TRY_UNTESTED=$(get TRY_UNTESTED) (follower ensured)" >>"$L"; fi
 # USB_LOGGING=0: update the RAM-only logging marker at once for later module runs (full effect from the next plug)
 if [ "$(get USB_LOGGING)" = 0 ]; then : > /tmp/.ndg_nolog_pref; else rm -f /tmp/.ndg_nolog_pref; fi
+# >>> mod:webui
+# WEB_UI: phone web interface on the Android Auto hotspot (http://10.10.0.1:8080) - start/stop now on apply
+if [ -f "$NDG_MODS/webui/web-ui.sh" ]; then L="$L" NDG_CODE="$NDG_CODE" USB_ROOT="$USB_ROOT" sh "$NDG_MODS/webui/web-ui.sh" apply >>"$L" 2>&1 || true; fi
+# <<< mod:webui
 # Profile (PROFILE_*): saved only; applied on command (Profile page › Apply now = tap profile.apply), never on a change here.
 ndg_sync_bg; exit 0   # the settings file itself was synced when saved (above)
