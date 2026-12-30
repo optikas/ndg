@@ -731,8 +731,8 @@ static void handle_upload(int cfd, const char *hdr, const char *body_start,
         send_json(cfd, "400 Bad Request", "{\"ok\":0,\"err\":\"bad Content-Length\"}");
         return;
     }
-    if (clen < 8192 || clen > 16 * 1024 * 1024) {
-        send_json(cfd, "400 Bad Request", "{\"ok\":0,\"err\":\"ZIP size invalid (8 KB..16 MB)\"}");
+    if (clen < 8192 || clen > 32 * 1024 * 1024) {
+        send_json(cfd, "400 Bad Request", "{\"ok\":0,\"err\":\"ZIP size invalid (8 KB..32 MB)\"}");
         return;
     }
 

@@ -313,7 +313,7 @@ static const char NDG_WEB_UI_HTML[] =
 "  var f=$('fileIn').files&&$('fileIn').files[0];\n"
 "  if(!f){toast('Choose a ZIP file first',true);return}\n"
 "  if(f.size<8192){toast('ZIP too small (min 8 KB)',true);return}\n"
-"  if(f.size>16*1024*1024){toast('ZIP too large (max 16 MB)',true);return}\n"
+"  if(f.size>32*1024*1024){toast('ZIP too large (max 32 MB)',true);return}\n"
 "  var a=findAssetByName(f.name);\n"
 "  uploadBlob(f,a?assetDigest(a):'');\n"
 "};\n"
