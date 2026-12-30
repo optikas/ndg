@@ -9,29 +9,23 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 
 ### Highlights
 
-- **Video apps while parked over Android Auto (YouTube), on by default.** A new "Android Auto connection" card picks the
-  protocol the car asks your phone for: Stock (1.5), 1.6 (nav info for the cluster + charger preconditioning), or Latest
-  (6.2) — which unlocks parked video when your phone allows it. Confirmed on the Inster.
-- **Wi-Fi / SSH** joins networks without a fixed address on cars whose busybox has no DHCP client (**cheesedasher**)
-- **E-GMP:** wheel speeds from 0x0A2, so N Sound and the Speed page follow the car without lag (**cheesedasher**)
-- **E-GMP (IONIQ 5/6, EV6) cluster turn-by-turn and preconditioning are now on by default** — no "Untested features"
-  needed. These were reverse engineered and community-tested on an IONIQ 6 (**Oldcustard**) and an EV6 (**ultragain**,
-  whose battery the preconditioning heated); NDG only sends the distance, minutes and connector, and the car decides
-  whether to warm. The manual CAN test page still asks for the developer opt-ins.
-- **Maps preconditioning** shows the charger's power and never warms for a charger under 50 kW
-- **Wireless CarPlay** fixes from a Kia Sportage on 260319 (**mtp-24**)
-- **Less tied to one firmware build.** The Bluetooth bridge now finds what it needs by symbol instead of fixed addresses
-  (one build covers 260128 / 260319 / 260820), and the new **260820** image — shared by the Inster, Ioniq 5, Sportage and
-  Kona — is recognised (**h7io** confirmed wireless AA on a Sportage; not tested on ours). And when a build isn't in the
-  table at all, the Android Auto helper and the cluster muting now fall back on their own to a path that derives what they
-  need at run time — automatic, no switch; it can only improve the chances of connecting, never make them worse.
-- **Faster Wireless AA start:** NDG no longer waits on the USB stick while it starts or applies settings (up to 35 s each time)
-- **Cluster turn-by-turn** shows the roundabout exit arrow that newer Google Maps sends (it showed no turn)
-- **Stick inserted after start-up:** wireless AA no longer restarts itself once (about 45 s lost)
-- **ERIS launcher:** legacy-updater cars (e.g. Ioniq 5) can now start NDG with [ERIS](https://gitlab.com/lu.cy/eris),
-  SINON's sister project — just unzip onto the stick, same as SINON
-- **Smoother wireless projection:** 80 MHz hotspot, video-tuned connection, one app restart for CarPlay + AA
-  add-ons; CarPlay long-drive crash fixed (from **LocalPaperAI**'s addioCable)
+- **Parked video over Android Auto (YouTube), on by default**, if your phone allows it. Pick the protocol on the new
+  "Android Auto connection" card. Confirmed on the Inster
+- **N Sound: 12 engines from Firing Order** (**Meenic**'s engine simulator): Muscle V8, Cosworth V12, Grand Prix V10,
+  Rally Five, 1.9 TDI and more
+- **Less tied to one firmware:** wireless Android Auto and cluster muting work out what they need at run time.
+  **260820** is recognised (**h7io**, **marcelkantor**, **DasLetzteEinhorn**), 240710 works too (**cheesedasher**)
+- **IONIQ 5/6, EV6:** cluster turn-by-turn and preconditioning on by default (**Oldcustard**, **ultragain**); speed
+  without lag (**cheesedasher**)
+- **Cluster turn-by-turn** recovers by itself when the head unit stops it during start-up, and shows newer Google Maps'
+  roundabout exits
+- **Maps preconditioning** shows the charger's power and never warms for one under 50 kW
+- **Faster Wireless AA start:** no more waiting on the USB stick (up to 35 s), no self-restart when the stick goes in
+  late (about 45 s)
+- **Smoother wireless projection:** 80 MHz hotspot, video-tuned connection; CarPlay long-drive crash fixed (from
+  **LocalPaperAI**'s addioCable), CarPlay fixes from a Sportage (**mtp-24**)
+- **ERIS launcher** ([ERIS](https://gitlab.com/lu.cy/eris)) for legacy-updater cars, e.g. IONIQ 5: unzip onto the stick
+- **Wi-Fi / SSH** works on cars without a DHCP client (**cheesedasher**)
 
 ### Details
 
@@ -56,6 +50,22 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   applies from the next connection. If Android Auto will not start or misbehaves on your car/phone, drop back to 1.6 or
   Stock; Latest also adds some load while video plays. `AA_NAV_VER=M.m` (developer) pins a specific version above 1.7 at
   Latest, to find which step a phone breaks on.
+- **N Sound: engines from Firing Order** (heard on the Inster). [Firing Order](https://github.com/Meenic/firing-order) by **Meenic**
+  (MIT licence) simulates an engine's cylinders, valves and exhaust pipes, and the sound comes out of that. Twelve
+  engines, on a new **Firing Order engines** card of the N Sound page: Muscle V8, Flat-plane V8, Exotic V10, Cosworth
+  GMA V12, Grand Prix V10, Air-cooled Flat-six, Turbo Straight-six, Rally Five-cylinder, Boxer Four Turbo, 2.0 TSI EA888,
+  4-Rotor Wankel and 1.9 TDI (`NSOUND_PROFILE` 100 + the engine's number in Firing Order).
+  - **Recorded loops:** NDG's build runs the full-rate simulation, holds each
+    engine at 14-22 speeds and four throttle positions, and records a short loop at each (`bin/ndg_nsound_fo.bin`,
+    12 MB). N Sound blends the four nearest loops, which costs no more than a built-in engine. The loops cannot carry
+    what happens over time: turbo lag, flutter, the way a real cut sounds.
+  - **Live simulation is not available yet** (its switch on the card is greyed out): the simulation can run in the car
+    itself, but on the Inster, with Android Auto running, it got about half the processor time it needed and the sound
+    broke up.
+  - The gearbox, paddles, limiter, crackle, reverb and loudness settings are N Sound's own, as for the built-in engines;
+    engines that do not pop in Firing Order (the V12, the diesel) do not crackle. Without the table file the I5 turbo plays and the N Sound log says why. The stick download grows by about 13 MB. Firing
+    Order's source is not in the repository: the build fetches it at a pinned commit, and its licence goes on the stick
+    next to the binary that contains it.
 - **N Sound brightness** (`NSOUND_BRIGHT`, N Sound page › Loudness and cruising; off by default, not yet heard on a car):
   the engine could sit at full level and still be quieter than music, because most of that level was in lows that door
   speakers and road noise hide. Brightness (Low / Medium / High) trims those lows and opens the exhaust so the level goes
@@ -74,11 +84,19 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   **addioCable**. New setting `AA_TBT_UNITS` (1 always metric, the default; 0 follow the phone; 2 always imperial). The near-turn
   distance stays in metres (that frame has no unit field); 2D clusters (Inster) stay metric until their imperial code is
   known. Host-tested, not yet on a car.
-- **One projection-app restart for CarPlay and Android Auto** (`CP_AA_PRELOAD`, default on; untested on a car): when
+- **One projection-app restart for CarPlay and Android Auto** (`CP_AA_PRELOAD`, default on; seen working on the Inster): when
   CarPlay's audio shim restarts the projection app, the shim also loads the Android Auto helpers this plug needs
   (wireless start, EV model, cluster turn-by-turn) as soon as the app's receiver libraries are up. The start-up scripts
   wait for that and only arm them, instead of patching each one into the running app afterwards. Without the CarPlay
   shim nothing changes.
+- **Android Auto without CarPlay: about 20 s sooner after a cold start** (untested, off by default: needs "Untested
+  features"). The wireless helper was never loaded before 45 s after power-on, in case the head unit restarted the
+  projection app once more; it now goes in from 25 s. A restart after that is still caught and handled.
+- **That restart moved to the first seconds of start-up** (untested, off by default: needs "Untested features"). With
+  wireless CarPlay set to start at plug, the audio shim is mounted before the projection app first starts; on the
+  Inster it missed that by about one second, so the app was restarted about 49 s after power-on and Android Auto, ready
+  at 28 s, waited for it until 60 s. On a fresh boot the restart now happens right where the mount was missed, about
+  10 s after power-on, while the rest of NDG's start-up runs. Not with an Apple device on USB.
 - **80 MHz projection hotspot** (`PROJ_AP_WIDE`, default on): the shared Android Auto / CarPlay hotspot asks for 802.11ac
   80 MHz instead of 20 MHz (about four times the link rate for the video); if the head unit does not bring it up that way
   it restarts at 20 MHz by itself. From addioCable.
@@ -126,7 +144,13 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   - The measured outside and battery temperature and whether the climate is running; a value the car has not reported
     is left out instead of a fixed 15 °C.
   - The live auxiliary draw (cabin heating / A-C, 12 V electronics, battery heater), smoothed so short spikes do not
-    cause reroutes. Works on the Inster and on E-GMP cars, from what the Battery page already decodes.
+    cause reroutes. Works on the Inster and on E-GMP cars, from what the Battery page already decodes. For the drive
+    ahead Maps is told the draw 15 minutes from now: for the first 5 minutes of a drive (the warm-up) that is the car's
+    usual climate draw at that temperature; after that it moves to what the car has really averaged over the last five
+    minutes, and is all of it 15 minutes in. With the climate off (under 100 W for about a minute) the measured draw is
+    used at once. On the first Inster drives neither switching the climate off nor setting it to maximum moved the
+    arrival estimate, because the forecast always went back to the usual draw. The EV model log is now copied to the
+    stick once a minute for an hour, not just for the first minute.
   - IONIQ 5: usable capacity follows the battery's state of health while the DC peak power stays. No state-of-health
     signal is known for the Inster, which keeps the capacity its BMS reports.
   - A car's own DC charging curve keeps its peak power when the capacity differs from the curve's pack.
@@ -150,7 +174,8 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   recognise the `AppProjection` build, it now falls back on its own — it finds what the wireless start needs at run time
   (the controller from its type information, the start slot by name, the structure layout checked against the head-unit
   library's own symbols) and refuses by itself if anything does not match. This only helps: a build in the table is driven
-  exactly as before. The first-use notice, auto-open and navigation priority still need a known firmware. The Bluetooth
+  exactly as before. The first-use notice, auto-open and navigation priority are now resolved at run time as well (see
+  Changed below; new and not yet car-tested on a firmware the table does not know). The Bluetooth
   bridge is tried on an unlisted `vbtd-51` behind "Untested features": it finds what it needs by symbol name, byte-checks
   the receive handler and stops unless that validates. It does not check the layout of vbtd's connection table, which is
   the same on the three builds compared so far; on a build where it differs, wireless Android Auto / CarPlay should simply
@@ -229,12 +254,16 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 - **A new firmware now says so clearly.** When a build's `libreceiver-lib` / `liblinux-head-unit` is not one of the
   validated set, the Android Auto EV model and cluster turn-by-turn already refuse to touch it — the hub now says this is
   a *new firmware build* and shows its hash to report, instead of a bare "differs" line.
-- **The Android Auto native helper's generic mode is now an automatic fallback.** The helper normally patches
-  `AppProjection` from a per-build address table; when the build is not in the table, it now derives what it needs from
-  the app's own C++ type information at run time (wireless start only; `native.log` shows "GENERIC mode") instead of
-  giving up. No switch — a recognised build is still driven from the table exactly as before, so this can only improve
-  the chances of connecting. `AA_NATIVE_GENERIC=1` is now a developer knob that forces the generic path on a recognised
-  build too, to exercise it on a known car.
+- **The Android Auto native helper now works everything out at run time, on every build.** It derives the controller from
+  `AppProjection`'s own C++ type information, invokes the start slot by name, and now resolves the three start-up controls
+  too — the first-use-notice skip, auto-open and navigation priority — by anchoring on the app's own strings
+  (`APP_PROJECTION_AA_INITPOPUP_SHOW` and the two `CAAPCtrlBase` function-info strings) and walking their code references,
+  the same work our disassembler does, in-process. The per-build address table is kept only as a per-control safety net:
+  on a recognised build the run-time result is checked against it and the tested table wins any disagreement, so those
+  cars behave exactly as before. On a firmware the table does not know, the start-up controls are new and **not yet
+  car-tested** (auto-open's state gating needs a known build; without it auto-open fires shortly after the phone
+  connects). `native.log` shows "generic" and the resolved addresses. `AA_NATIVE_GENERIC=1` is no longer needed for full
+  function — it is only a developer knob that ignores the table entirely to exercise the pure run-time path.
 - **navi_mute's firmware-agnostic path is now an automatic fallback too.** navi_mute normally finds the car's navigation
   D-Bus call through a per-firmware address table (one entry per build). When the AppNavi build has no table entry, it now
   falls back to an A/B path that finds the Qt D-Bus `call` GOT slot from its resolved address and hooks it, then drops
@@ -273,6 +302,32 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 
 #### Fixed
 
+- **Cluster turn-by-turn: the car's own navigation is muted on a slow start too.** The step that stops the factory
+  navigation writing over the phone's arrows gave up when that app restarted twice within 20 s of a start under full
+  load (one Inster drive: 187 overwrites, each one answered by a re-send). It now waits up to three minutes for the app
+  to settle.
+- **Cluster turn-by-turn: a follower that stops is started again.** On one Inster drive the program that sends the
+  phone's turns to the cluster went silent a second after its first frames; nothing noticed, so the cluster showed no
+  arrows for the rest of the drive and the car's own navigation wrote its frames instead. The follower now runs under a
+  supervisor: if it is killed, crashes or gives no sign of life for 45 s it is started again (up to six times per plug),
+  and the frame log says how it ended (the signal, or what it was waiting in). Stopping it on purpose (Stop, unplug, a
+  new plug) still stops it. Seen on the car since: on three cold starts the follower was killed about 5 s after the
+  head unit stopped and restarted its own navigation app during start-up, was running again a second later, and the
+  cluster kept its directions for the whole drive.
+- **CarPlay worker log: Bluetooth addresses are scrubbed.** The worker's log on the stick named paired devices and the
+  car's own Bluetooth address in forms the log filter did not recognise (underscores, a list of numbers), so they stayed
+  readable. They are now written as addresses and replaced like everywhere else. Logs from earlier builds still carry
+  them: do not post a `carplay.worker-*` folder from an older build.
+- **Wireless CarPlay worker left an Android phone alone** (seen in the Inster's logs with Android Auto and CarPlay both
+  switched on): the worker took the phone's Android Auto Bluetooth link for an iPhone connecting, ran its iPhone
+  detection on it for 31 s, then opened the iPhone link to that Android phone from the car side, four times over the
+  first three minutes, while Android Auto was starting on the same phone. It now ignores Android Auto's link, and
+  makes no car-side connection to a phone that has one open.
+- **Developer tools: eight minutes of processor load after every start.** With Developer tools on, the start-up notice's
+  evidence capture searched the whole data partition for one settings key: 30-80 % of a processor core for about eight
+  minutes, into the drive, on a head unit that is already near its limit with Android Auto running. It also held back
+  the "did our notice overlay load" result, so short sessions ended without it. It now reads only the five small files
+  that search ever found.
 - **Head unit close to frozen after changing an Android Auto setting with a USB phone connected** (EV6 with a wireless
   adapter in the USB port, **konwin**, #8): NDG restarted the projection app to apply the change, the restarted app never
   took the USB phone back, and the home screen's requests to show Android Auto then timed out one after another (10 s
@@ -346,7 +401,8 @@ S5W_L cars and the Sportage wireless-AA offsets, #13 / #16), LocalPaperAI (addio
 and video-tuned connection), thewillwilson (usb2root home-screen reload, PR #10; the imperial-unit encoding),
 JaredReabow (projection-hotspot country, PR #17; wireless Android Auto waiting for the phone until stopped, PR #19),
 marcelkantor (IONIQ 5 on 260820: on-car validation and the EV-model profile, #20), konwin (the EV6 USB-adapter report
-and logs, #8), GitUser-25 (Kona reports, #11 / #12), n-oersch (i30 N report, #18).
+and logs, #8), GitUser-25 (Kona reports, #11 / #12), n-oersch (i30 N report, #18), Meenic
+([Firing Order](https://github.com/Meenic/firing-order), the engine simulator N Sound's new engines run on).
 
 ## v2026.12.18 (18 December 2026)
 

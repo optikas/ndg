@@ -51,8 +51,37 @@ static CONF: OnceLock<conf::Conf> = OnceLock::new();
 #[macro_export]
 macro_rules! log {
     ($($a:tt)*) => {
-        println!("[{:9.3}] {}", $crate::START.elapsed().as_secs_f64(), format!($($a)*))
+        println!("[{:9.3}] {}", $crate::START.elapsed().as_secs_f64(), $crate::mac_colons(format!($($a)*)))
     };
+}
+
+/// vbtd names a paired device by its address with underscores (`/dev_AA_BB_CC_DD_EE_FF`). The stick's log filter
+/// knows an address by its colons, so every log line is written with colons and the filter replaces it there.
+fn mac_colons(mut s: String) -> String {
+    let b = s.as_bytes();
+    let mut at = Vec::new();
+    let mut i = 0;
+    while i + 21 <= b.len() {
+        if &b[i..i + 4] == b"dev_" {
+            let m = &b[i + 4..i + 21];
+            if m.iter().enumerate().all(|(k, c)| if k % 3 == 2 { *c == b'_' } else { c.is_ascii_hexdigit() }) {
+                at.push(i + 4);
+                i += 21;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if !at.is_empty() {
+        let mut v = std::mem::take(&mut s).into_bytes();
+        for a in at {
+            for k in [2, 5, 8, 11, 14] {
+                v[a + k] = b':';
+            }
+        }
+        s = String::from_utf8(v).unwrap_or_default();
+    }
+    s
 }
 
 fn hex(d: &[u8], max: usize) -> String {
@@ -397,12 +426,33 @@ async fn connect_phone(
     known_ports: &mut Vec<String>,
 ) {
     let Some(pid) = vbtd::vbtd_pid() else { return };
+    let ports = all_serial_ports(conn).await;
     for d in vbtd::discover(conn, pid).await.iter().filter(|o| o.has("ConnectSPP")) {
+        if has_aa_port(&ports, &d.path) {
+            log!("{} has an Android Auto link open: an Android phone, no car-side ConnectSPP", d.path);
+            continue;
+        }
         let _ = connect_spp_clean(conn, d, uuid, rec_rx, chan_tx, known_ports).await;
     }
 }
 
-async fn serial_ports(conn: &Connection) -> Vec<String> {
+/// vbtd names a SerialPort object after its SPP UUID. This one is wireless Android Auto's (the link NDG's own
+/// Android Auto start opens with an Android phone): never iAP2. Seen on the car: this worker took it for an iPhone's
+/// connection, ran iAP2 detection on it for 31 s, then connected the iAP2 UUID to that Android phone from the car
+/// side, four times over three minutes, while Android Auto was starting on the same phone.
+const AA_SPP_PORT: &str = "serial_4de17a00_52cb_11e6_bdf4_0800200c9a66";
+
+fn is_aa_port(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|leaf| leaf.eq_ignore_ascii_case(AA_SPP_PORT))
+}
+
+/// True when the device at `dev_path` has the Android Auto SPP link open: an Android phone, not an iPhone.
+fn has_aa_port(all_ports: &[String], dev_path: &str) -> bool {
+    let prefix = format!("{dev_path}/");
+    all_ports.iter().any(|p| p.starts_with(&prefix) && is_aa_port(p))
+}
+
+async fn all_serial_ports(conn: &Connection) -> Vec<String> {
     let Some(pid) = vbtd::vbtd_pid() else { return Vec::new() };
     vbtd::discover(conn, pid)
         .await
@@ -410,6 +460,11 @@ async fn serial_ports(conn: &Connection) -> Vec<String> {
         .filter(|o| o.has("SendData"))
         .map(|o| o.path)
         .collect()
+}
+
+/// The SerialPort objects that can be iAP2: all but Android Auto's.
+async fn serial_ports(conn: &Connection) -> Vec<String> {
+    all_serial_ports(conn).await.into_iter().filter(|p| !is_aa_port(p)).collect()
 }
 
 /// Our replies go to the TX thread the vbtd patch starts (D-Bus SerialPort.SendData is useless in
@@ -1315,7 +1370,10 @@ async fn run(c: conf::Conf) {
                         if rx_ready && !rx_up {
                             log!("receiver gate: AirPlay receiver still not seen ready after {RX_GATE_MAX_SECS} s - connecting anyway");
                         }
-                        if !wifi_ready || !rx_ready {
+                        if has_aa_port(&all_serial_ports(&conn).await, &d.path) {
+                            // counts as one of this connection's attempts, so it is asked at most BT_RETRY_MAX times
+                            log!("{} has an Android Auto link open: an Android phone, no car-side ConnectSPP", d.path);
+                        } else if !wifi_ready || !rx_ready {
                             log!("ConnectSPP deferred: waiting for Wi-Fi AP + link-local ({wifi_ready}) and AirPlay receiver :7000 + pk ({rx_ready})");
                             bt_watch.defer(now, d);
                         } else {
@@ -1595,7 +1653,15 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    log!("config: {c:?}");
+    {
+        // the car's Bluetooth address as an address (the derived form is a list of six numbers the log filter cannot know)
+        let mut d = format!("{c:?}");
+        if let (Some(x), Some(y)) = (d.find("bt_mac: ["), d.find("], bt_mac_source")) {
+            let m: Vec<String> = c.bt_mac.iter().map(|v| format!("{v:02X}")).collect();
+            d.replace_range(x..y + 1, &format!("bt_mac: {}", m.join(":")));
+        }
+        log!("config: {d}");
+    }
     if c.ev && !(c.ev_cartype.is_empty() && c.ev_pvv.is_empty() && c.ev_cap_wh == 0) {
         let p = ev::select(&c.ev_cartype, &c.ev_pvv, c.ev_cap_wh);
         log!("ev: car {} ({}), battery {} Wh, plugs {}", p.id, p.why, p.battery_wh, ev::plugs());
@@ -1903,6 +1969,27 @@ mod tests {
         assert!(rx.try_recv().is_err());
         assert_eq!(*chan_rx.borrow(), None);
         assert_eq!(known_ports, vec!["/dev_AA_BB_CC_DD_EE_FF/serial_other".to_string()]);
+    }
+
+    #[test]
+    fn log_lines_carry_device_addresses_with_colons() {
+        assert_eq!(mac_colons("obj :1.3 /dev_0A_1B_2C_3D_4E_5F [x]".into()), "obj :1.3 /dev_0A:1B:2C:3D:4E:5F [x]");
+        assert_eq!(mac_colons("/dev_0A_1B_2C_3D_4E_5F/serial_4de17a00_52cb".into()), "/dev_0A:1B:2C:3D:4E:5F/serial_4de17a00_52cb");
+        assert_eq!(mac_colons("dev_name_is_not_one dev_0A_1B".into()), "dev_name_is_not_one dev_0A_1B");
+    }
+
+    #[test]
+    fn android_auto_spp_port_is_not_iap2() {
+        let aa = "/dev_02_00_00_00_00_01/serial_4de17a00_52cb_11e6_bdf4_0800200c9a66";
+        let iap = "/dev_02_00_00_00_00_01/serial_00000000_deca_fade_deca_deafdecacafe";
+        assert!(super::is_aa_port(aa));
+        assert!(super::is_aa_port(&aa.to_uppercase().replace("/DEV_", "/dev_")));
+        assert!(!super::is_aa_port(iap));
+        assert!(!super::is_aa_port("/dev_02_00_00_00_00_01"));
+        let ports = vec![aa.to_string(), "/dev_AA_BB_CC_DD_EE_FF/serial_00000000_deca_fade_deca_deafdecacafe".to_string()];
+        assert!(super::has_aa_port(&ports, "/dev_02_00_00_00_00_01"));
+        assert!(!super::has_aa_port(&ports, "/dev_AA_BB_CC_DD_EE_FF"));
+        assert!(!super::has_aa_port(&ports, "/dev_02_00_00_00_00_0"));
     }
 
     #[test]
