@@ -143,8 +143,9 @@ stop_projections(){
     . "$NDG_MODS/android-auto/_aa_state.sh"
     touch "$AA_STOPF" 2>/dev/null
     if [ -n "$(aa_owner_pid)" ] && [ -f "$NDG_MODS/android-auto/wireless-stop.sh" ]; then
-      say "stopping wireless Android Auto"; tmo 24 sh "$NDG_MODS/android-auto/wireless-stop.sh" >> "$LOG" 2>&1
+      say "stopping wireless Android Auto"; tmo 40 sh "$NDG_MODS/android-auto/wireless-stop.sh" >> "$LOG" 2>&1
     fi
+    _w=0; while [ "$_w" -lt 15 ] && aa_owner_pid >/dev/null; do sleep 1; _w=$((_w+1)); done
     _op=$(aa_owner_pid)
     if [ -n "$_op" ]; then say "forcing remaining wireless.sh pid $_op down"; kill "$_op" 2>/dev/null; sleep 1; kill -9 "$_op" 2>/dev/null; rm -f "$AA_LOCKP"; fi
   fi
@@ -156,8 +157,21 @@ stop_projections(){
   if [ -n "$_cp" ] && [ -d "/proc/$_cp" ] && [ -f "$NDG_MODS/carplay/stop.sh" ]; then
     say "stopping the CarPlay worker"; tmo 12 sh "$NDG_MODS/carplay/stop.sh" >> "$LOG" 2>&1
   fi
-  tmo 8 sh "$AAP" release aa >> "$LOG" 2>&1
-  tmo 8 sh "$AAP" release carplay >> "$LOG" 2>&1
+  tmo 25 sh "$AAP" release aa >> "$LOG" 2>&1
+  tmo 25 sh "$AAP" release carplay >> "$LOG" 2>&1
+}
+
+# wireless Android Auto back after the dev Wi-Fi (or a failed attempt): the same relaunch the off path does
+aa_relaunch(){
+  _auto=$(sed -n 's/^AA_WIRELESS_AUTO=\([01]\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | tail -n 1)
+  if [ "${_auto:-1}" = 1 ] && [ -f "$NDG_MODS/android-auto/wireless-start.sh" ]; then
+    ( sleep 3; PJ_WAIT=0 AA_WAIT_APP=60 sh "$NDG_MODS/android-auto/wireless-start.sh" ) </dev/null >/dev/null 2>&1 &
+    say "wireless Android Auto relaunched"
+    return 0
+  fi
+  ( tmo 3 connmanctl enable wifi >/dev/null 2>&1 ) &
+  tmo 6 systemctl start supplicantmanager.path >/dev/null 2>&1
+  return 1
 }
 
 do_guard(){
@@ -190,12 +204,20 @@ do_on(){
   stop_projections
   BB=$(find_bb)
   if [ -z "$BB" ]; then say "no ndg_busybox for udhcpd"; rm -f "$ACTIVE"; write_state off 0 0 "Error: no busybox for DHCP"; return 1; fi
+  # the unit's busybox is a multi-call binary that only knows itself as "busybox" (running ndg_busybox gives
+  # "applet not found"): stage a copy under that name, like wireless.sh does for the AA hotspot
+  cp -f "$BB" "$R/busybox" 2>/dev/null && chmod 0755 "$R/busybox" 2>/dev/null && BB="$R/busybox"
   write_state starting 0 0 "Starting the dev Wi-Fi ($SSID)..."
   _apout=$(tmo 60 sh "$AAP" acquire dev $$ "$SSID" "$PSK" 6 "$BB" 0 2>&1); _arc=$?
   echo "$_apout" >> "$LOG" 2>/dev/null
   if [ "$_arc" != 0 ]; then
     say "AP acquire failed rc=$_arc: $(echo "$_apout" | tail -n 2 | tr '\n' ' ')"
-    rm -f "$ACTIVE"; write_state off 0 0 "Error: could not start the Wi-Fi"; return 1
+    say "acquire output: $(echo "$_apout" | tr '\n' '|' | cut -c1-700)"
+    rm -f "$ACTIVE"
+    tmo 20 sh "$AAP" release dev >> "$LOG" 2>&1
+    write_state off 0 0 "Error: could not start the Wi-Fi — Android Auto restarts"
+    aa_relaunch
+    return 1
   fi
   say "AP up: $SSID ch 6 $IP"
   if [ -f "$GUARD" ]; then _g=$(cat "$GUARD" 2>/dev/null); [ -n "$_g" ] && kill "$_g" 2>/dev/null; fi
@@ -214,17 +236,13 @@ do_off(){
   rm -f "$ACTIVE"
   if [ -f "$GUARD" ]; then _g=$(cat "$GUARD" 2>/dev/null); [ -n "$_g" ] && { kill "$_g" 2>/dev/null; sleep 0.5; kill -9 "$_g" 2>/dev/null; }; rm -f "$GUARD"; fi
   web_stop
-  tmo 20 sh "$AAP" release dev >> "$LOG" 2>&1
+  tmo 25 sh "$AAP" release dev >> "$LOG" 2>&1
   say "OFF: dev Wi-Fi stopped, wlan0 back to managed mode"
-  _auto=$(sed -n 's/^AA_WIRELESS_AUTO=\([01]\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | tail -n 1)
-  if [ "${_auto:-1}" = 1 ] && [ -f "$NDG_MODS/android-auto/wireless-start.sh" ]; then
-    ( sleep 3; PJ_WAIT=0 AA_WAIT_APP=60 sh "$NDG_MODS/android-auto/wireless-start.sh" ) </dev/null >/dev/null 2>&1 &
+  if aa_relaunch; then
     write_state off 0 0 "Off · Wireless Android Auto starting again..."
     say "OFF: wireless Android Auto relaunched"
     echo "Dev Wi-Fi OFF - Wireless Android Auto is starting again"
   else
-    ( tmo 3 connmanctl enable wifi >/dev/null 2>&1 ) &
-    tmo 6 systemctl start supplicantmanager.path >/dev/null 2>&1
     write_state off 0 0 "Off"
     echo "Dev Wi-Fi OFF (AA_WIRELESS_AUTO is 0: Android Auto was not restarted)"
   fi
