@@ -174,7 +174,10 @@ fi
 finish(){ command -v aa_timings >/dev/null 2>&1 && aa_timings   # breakdown even on an early exit (stop / inject fail / timeout)
   for _lf in "$LOCKP" "$LOCKW"; do [ "$(cat "$_lf" 2>/dev/null)" = "$$" ] && rm -f "$_lf"; done
   echo "== module $MOD done rc=${1:-0} $(ts) -> $OUT ==" >>"$L"; ndg_sync_bg; exit "${1:-0}"; }
-STOPF=/tmp/.ndg_aa_stop; [ "${NDG_REVERT:-0}" = 1 ] || rm -f "$STOPF"   # android-auto/wireless-stop.sh creates it -> clean teardown
+STOPF=/tmp/.ndg_aa_stop; [ "${NDG_REVERT:-0}" = 1 ] || rm -f "$STOPF"
+# the dev/update Wi-Fi owns the radio while it is on (webui/dev-ap.sh): refuse clearly instead of failing at the AP
+if [ -f /run/ndg_webap/active ] && [ "${NDG_REVERT:-0}" != 1 ]; then
+  mark "REFUSED: the dev/update Wi-Fi is on - turn it off first (Tweaks, Dev / Update Wi-Fi)"; finish 3; fi   # android-auto/wireless-stop.sh creates it -> clean teardown
 PHT=/tmp/.ndg_aa_phase.$$; rm -f "$PHT"   # last mark's uptime: every mark logs the gap since the one before (aa_timings sums it up)
 AAUUID="4DE17A00-52CB-11E6-BDF4-0800200C9A66"
 FORCE=""; [ "${AA_FORCE:-0}" = 1 ] && FORCE=" force"
@@ -832,11 +835,27 @@ case "$got" in
           bt_page resume
           if [ "$_dk" -le 40 ]; then drop_report "$_dk" "$s"; else mark "session lost #$_dk after ${s}s held (no more evidence this plug: 40 reports written)"; fi; fi
         [ "${_pc:-0}" -gt "$_pc0" ] && { _pc0=$_pc; bt_page pause; mark "phone connected again (#$_pc on this boot; $((s - ${_dt0:-$s}))s after the loss was seen, checked every 10 s)"; }
+        # phone is away: re-register the Bluetooth SPP listener every 15 s, so the phone can start Android Auto
+        # again by itself when it comes back (the S9 keepalive stops once a phone connected; without this the
+        # session was over and only a Start tap / reboot brought AA back)
+        if [ "${_dc:-0}" -gt "${_pc:-0}" ] && [ $((s - ${_kr:-0})) -ge 15 ]; then _kr=$s
+          _rr=/tmp/.ndg_aa_ka2.$$
+          T 2 dbus-send --session --type=method_call --print-reply --reply-timeout=700 --dest=org.bluez.Adapter.Adapter.v2_0_lge1 /lge1 \
+            org.bluez.Adapter.Adapter.v2_0.ListenSPP string:"$AAUUID" string:"Android Auto" >"$_rr" 2>&1
+          mark "hold: phone gone - ListenSPP re-asserted: $(tr -s ' \n' ' ' < "$_rr" 2>/dev/null | cut -c1-160)"; rm -f "$_rr"
+        fi
         # once a minute: native.log / vbtd.log to the stick when they grew (a car switched off mid-drive keeps them)
         if [ $((s % 60)) = 0 ]; then _lz=$(wc -c < "$NLOG" 2>/dev/null); [ "${_lz:-0}" != "$_lc" ] && { _lc=$_lz; ndg_scrub_cp "$NLOG" "$OUT/native.log"; ndg_scrub_cp "$VLOG" "$OUT/vbtd.log"; }; ndg_scrub_cp /run/ndg_projection_ap/wpa.log "$OUT/wpa.log" 2>/dev/null; ndg_scrub_cp /run/ndg_projection_ap/dhcp.log "$OUT/dhcp.log" 2>/dev/null; { echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) WIFI-STATE ss=$(T 3 wl -i "$W0" scansuppress 2>/dev/null | tr -d '\n') cm=$(T 3 wl -i "$W0" chanim_mode 2>/dev/null | tr -d '\n') ch=$(T 3 wl -i "$W0" chanspec 2>/dev/null | tr '\n' ' ' | cut -c1-30)"; } >>"$L" 2>&1; fi
       done
       rm -f /tmp/.ndg_aa_hold.pid
-      teardown "hold ended after ${s}s"; mark "session ended" ) >/dev/null 2>&1 </dev/null &
+      _keepstop=0; [ -f "$STOPF" ] && _keepstop=1
+      teardown "hold ended after ${s}s"; mark "session ended"
+      # a hold that ended by itself (phone gone / AppProjection restarted), not by Stop: bring wireless Android
+      # Auto back after 10 s instead of waiting for a Start tap
+      if [ "$_keepstop" = 0 ] && [ -f "$NDG_MODS/android-auto/wireless-start.sh" ] && grep -q '^AA_WIRELESS_AUTO=1' /tmp/.ndg_settings.conf 2>/dev/null; then
+        ( sleep 10; PJ_WAIT=0 AA_WAIT_APP=60 sh "$NDG_MODS/android-auto/wireless-start.sh" ) >/dev/null 2>&1 </dev/null &
+        mark "hold ended without Stop - wireless Android Auto re-armed in 10 s"
+      fi ) >/dev/null 2>&1 </dev/null &
     # before this short-lived process exits (and its AP owner record goes stale), wait for the hold
     # process to take over owners/aa so a concurrent CarPlay acquire/release never GCs the AA reference
     _ob=0; while [ "$_ob" -lt 20 ]; do _op=$(cat /run/ndg_projection_ap/owners/aa 2>/dev/null); [ -n "$_op" ] && [ -d "/proc/$_op" ] && [ "$_op" != "$$" ] && break; sleep 0.1; _ob=$((_ob+1)); done

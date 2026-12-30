@@ -12,7 +12,7 @@ ROOT=${NDG_PJ_ROOT:-/run/ndg_projection_ap}   # (overridable for the host test o
 LOCK=/run/.ndg_projection_ap.lock
 WLAN=wlan0
 IP=10.10.0.1
-usage(){ echo "usage: $0 acquire aa|carplay PID SSID PSK CHANNEL BUSYBOX [HIDDEN] | release aa|carplay | verify aa|carplay [PID] | guard"; exit 2; }
+usage(){ echo "usage: $0 acquire aa|carplay|dev PID SSID PSK CHANNEL BUSYBOX [HIDDEN] | release aa|carplay | verify aa|carplay [PID] | guard"; exit 2; }
 T0=$(cut -d' ' -f1 /proc/uptime 2>/dev/null | cut -d. -f1)
 el(){ echo "$(( $(cut -d' ' -f1 /proc/uptime 2>/dev/null | cut -d. -f1) - ${T0:-0} ))"; }   # seconds since this call started
 # tmo SECS CMD... : run CMD with a silent watchdog (no "Terminated" job notices in the caller's log)
@@ -204,9 +204,10 @@ case "$1" in
   acquire)
     [ "$#" -ge 7 ] || usage
     owner=$2; opid=$3; ssid=$4; psk=$5; ch=$6; bb=$7; hidden=${8:-0}
-    case "$owner" in aa|carplay) ;; *) usage;; esac
+    case "$owner" in aa|carplay|dev) ;; *) usage;; esac
     case "$ch" in 1|6|11|36|40|44|48|149|153|157|161) ;; *) echo "unsupported shared AP channel: $ch"; exit 2;; esac
     [ ${#psk} -ge 8 ] || { echo "shared AP PSK is too short"; exit 2; }
+    [ "$owner" != dev ] && [ -f /run/ndg_webap/active ] && { echo "the dev/update Wi-Fi is on - turn it off first (Tweaks)"; exit 1; }
     lock; mkdir -p "$ROOT/owners"
     if ap_up "$ssid" "$ch" "$psk"; then echo "ap: shared AP already up - adding $owner"
     else
@@ -229,7 +230,7 @@ case "$1" in
     exit 0;;
   verify)
     [ "$#" -ge 2 ] || usage; owner=$2; opid=${3:-}
-    case "$owner" in aa|carplay) ;; *) usage;; esac
+    case "$owner" in aa|carplay|dev) ;; *) usage;; esac
     bad=""
     p=$(cat "$ROOT/wpa.pid" 2>/dev/null); { [ -n "$p" ] && kill -0 "$p" 2>/dev/null; } || bad="$bad wpa_supplicant-not-running"
     p=$(cat "$ROOT/udhcpd.pid" 2>/dev/null); { [ -n "$p" ] && kill -0 "$p" 2>/dev/null; } || bad="$bad udhcpd-not-running"
@@ -244,7 +245,7 @@ case "$1" in
     echo "AP verified: wpa_supplicant + udhcpd up, $WLAN in AP mode at $IP, $(sed -n 1p "$ROOT/ssid" 2>/dev/null) owned by $owner";;
   release)
     [ "$#" -eq 2 ] || usage; owner=$2
-    case "$owner" in aa|carplay) ;; *) usage;; esac
+    case "$owner" in aa|carplay|dev) ;; *) usage;; esac
     lock; rm -f "$ROOT/owners/$owner"; live_owners >/dev/null
     if [ -n "$(live_owners)" ]; then echo "AP kept for active projection(s): $(ls "$ROOT"/owners 2>/dev/null | tr '\n' ' ')"
     elif [ -d "$ROOT" ]; then ap_down
