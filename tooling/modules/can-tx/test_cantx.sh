@@ -452,6 +452,19 @@ cx '{"mv":32,'"$RB"',"angle":135,"distance_m":120}' '01 15 08 CB 00 00 2A 00 78 
 cx '{"mv":34,"turn_side":"R","angle":90,"distance_m":1500}' '01 15 08 63 00 00 0C 00 01 10 05' "anti-clockwise roundabout (right-hand traffic) 90 deg, 1.5 km -> 63 (right), far"
 cx '{"mv":31,"turn_side":"L","angle":90,"distance_m":16}' '01 15 08 C9 00 00 24 00 10 00 00' "roundabout EXIT (type 31) with side L + angle 90 -> C9"
 cx '{"mv":32,'"$RB"',"distance_m":120}' '01 15 08 02 00 00 00 00 00 00 F0' "roundabout without angle -> no arrow (no guessed exit)"
+# Waze (on-car 2026-12-29): roundabout type 34 + exit NUMBER 1/2/3, the angle field never sent (and type 35 sends a 360
+# sentinel). AA_TBT_RB_EXIT=1 (default) assumes the common 4-arm roundabout: exit N -> N*90 deg (1 right, 2 straight
+# on, 3 left, 4 back round the circle); a real angle from the phone always wins.
+cx '{"mv":34,"exit":1,"distance_m":1500}' '01 15 08 63 00 00 0C 00 01 10 05' "Waze roundabout exit 1, no angle -> 4-arm guess 90 deg -> 63 right, far"
+cx '{"mv":34,"exit":2,"distance_m":120}'  '01 15 08 60 00 00 00 00 78 00 00' "Waze roundabout exit 2, no angle -> 4-arm guess 180 deg -> 60 straight on"
+cx '{"mv":34,"exit":3,"distance_m":120}'  '01 15 08 69 00 00 24 00 78 00 00' "Waze roundabout exit 3, no angle -> 4-arm guess 270 deg -> 69 left"
+cx '{"mv":34,"exit":4,"distance_m":120}'  '01 15 08 66 00 00 18 00 78 00 00' "Waze roundabout exit 4 -> 4-arm guess 360 deg -> 66 back round (U)"
+cx '{"mv":35,"angle":360,"exit":3,"distance_m":120}' '01 15 08 69 00 00 24 00 78 00 00' "Waze type 35 with the 360 sentinel + exit 3 -> the exit number wins (270 deg, left), not 66 back (U)"
+grep -q 'from the exit NUMBER 3' "$T/out" && ok "  + the log says the icon came from the exit number" || ko "rb exit log $(grep -i 'roundabout' "$T/out" | tail -2)"
+cx '{"mv":34,"angle":90,"exit":2,"distance_m":1500}' '01 15 08 63 00 00 0C 00 01 10 05' "a real angle always wins over the exit number (90 deg + exit 2 -> 63, not 60)"
+cx '{"mv":34,"exit":5,"distance_m":120}'  '01 15 08 02 00 00 00 00 00 00 F0' "exit 5 (not a 4-arm roundabout) -> no guess, no arrow"
+printf 'AA_CLUSTER_TBT=1\nAA_TBT_RB_EXIT=0\n' > "$ST"
+cx '{"mv":34,"exit":2,"distance_m":120}'  '01 15 08 02 00 00 00 00 00 00 F0' "AA_TBT_RB_EXIT=0 -> exit number ignored, no arrow (as before)"
 printf 'AA_CLUSTER_TBT=1\nAA_TBT_ROUNDABOUT=0\n' > "$ST"
 cx '{"mv":32,'"$RB"',"angle":90,"distance_m":50}' '01 15 08 02 00 00 00 00 00 00 F0' "AA_TBT_ROUNDABOUT=0 -> no roundabout icon"
 grep -q 'AA_TBT_ROUNDABOUT=0' "$T/out" && ok "  + the log says why" || ko "rb off log $(grep 'arrow OFF' "$T/out")"

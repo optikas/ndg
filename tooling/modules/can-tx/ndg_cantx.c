@@ -765,6 +765,7 @@ typedef struct { int ok_rec; int active; int mv; long dist, dest_m, eta_s, age; 
                  int side, angle, disp_unit; long disp_e3; int ndest; long next_m; char dests[220], wps[220], dchg[170], dest_kind[16];
                  char lanes[90];        /* the phone's lane set for this step, e.g. "2*|1|1+3" (AA shape digits, * = recommended) */
                  int src;               /* 1 = Android Auto record, 2 = CarPlay record */
+                 int exit_no;           /* roundabout exit number from the phone (record "exit": AAP 1.6 0x8006 maneuver field 2), -1 = none */
                  int mv2, angle2, mv3, angle3; long d2_m, d3_m;   /* CarPlay only: the 2nd / 3rd maneuver (TBT list items 2/3) */
                } aanav_t;
 /* "KEY":"string" with \" \\ \uXXXX unescaped to UTF-8 */
@@ -879,7 +880,7 @@ static int pc_follow_ok(aanav_t *n, char *why, size_t wn){
 /* a nav record (src 1 = AA: bin/aa_nav.so in AppProjection; src 2 = CarPlay: iap2bt's route guidance) */
 static void nav_read_file(const char *pn, int src, aanav_t *n){
   memset(n,0,sizeof *n); n->src=src; n->mv=-1; n->dist=n->dest_m=n->eta_s=-1; n->eta_hh=n->eta_mm=-1; n->age=-1; n->angle=-1; n->disp_unit=-1; n->disp_e3=-1;
-  n->mv2=n->mv3=-1; n->angle2=n->angle3=-1; n->d2_m=n->d3_m=-1;
+  n->exit_no=-1; n->mv2=n->mv3=-1; n->angle2=n->angle3=-1; n->d2_m=n->d3_m=-1;
   long fa; char *j=slurp(pn,&fa); if (!j) return;
   double seq=-1, end=-2, M=-1, v;
   if (jnum(j,"seq",&seq) && jnum(j,"end",&end) && seq==end && jnum(j,"M",&M)){
@@ -892,6 +893,7 @@ static void nav_read_file(const char *pn, int src, aanav_t *n){
     char e[16]; int hh,mm;
     if (jstr(j,"eta_hhmm",e,sizeof e) && sscanf(e,"%d:%d",&hh,&mm)==2 && (unsigned)hh<=23 && (unsigned)mm<=59){ n->eta_hh=hh; n->eta_mm=mm; }
     if (jnum(j,"angle",&v) && v>=0 && v<=360) n->angle=(int)v;
+    if (jnum(j,"exit",&v) && v>=0 && v<=50) n->exit_no=(int)v;      /* roundabout exit number (Waze gives it without an angle) */
     if (jnum(j,"disp_e3",&v) && v>=0 && v<=2e9) n->disp_e3=(long)v;
     if (jnum(j,"disp_unit",&v) && v>=1 && v<=7) n->disp_unit=(int)v;
     { char sd[8]; if (jstr(j,"turn_side",sd,sizeof sd)) n->side = sd[0]=='L'?1 : sd[0]=='R'?2 : 0; }
@@ -1228,14 +1230,30 @@ static int aa_arrow(const aanav_t *n, int rb_on, int appnavi, arrow_t *a){
   if (n->mv==32||n->mv==33) cw=1; else if (n->mv==34||n->mv==35) cw=0;           /* CW = left-hand traffic (IE/UK) */
   else if (n->mv==43) cw=1; else if (n->mv==45) cw=0;                            /* roundabout enter CW / CCW (newer phones) */
   else if ((n->mv==30||n->mv==31) && n->side) cw = n->side==1;
-  if (cw<0 || !rb_on || n->angle<=0 || n->angle>360) return 0;
-  /* turn_angle = exit angle measured in the direction of travel (on-car: 1st exit 90, 2nd 180, city). Right-positive turn: */
-  int t = cw ? n->angle-180 : 180-n->angle, k;
+  if (cw<0 || !rb_on) return 0;
+  /* The exit angle is measured in the direction of travel (on-car Maps: 1st exit 90, 2nd 180, 3rd 270). Phones that give
+     the roundabout exit NUMBER but no angle (Waze, 2026-12-29: maneuver type 34 + exit 1/2/3, field 3 absent; its
+     type 35 carries a 360 sentinel): AA_TBT_RB_EXIT=1 assumes the common 4-arm roundabout - exit N -> N*90 degrees
+     (1 = right, 2 = straight on, 3 = left, 4 = back round the circle). Used ONLY when the phone's own angle is missing
+     or the 360 sentinel; a real angle always wins. 0 = never guess (no icon, as before). */
+  int ang = (n->angle>0 && n->angle<=360) ? n->angle : 0;
+  int guessed = 0;
+  if (setting_int("AA_TBT_RB_EXIT",1)!=0 && n->exit_no>=1 && n->exit_no<=4 && (ang==0 || ang==360)){
+    ang = n->exit_no*90; guessed = 1; }
+  if (ang<=0) return 0;
+  /* Right-positive turn: */
+  int t = cw ? ang-180 : 180-ang, k;
   if (t>=-20 && t<=20) k=0; else if (t>20 && t<=60) k=1; else if (t>60 && t<=120) k=3; else if (t>120 && t<=165) k=4;
   else if (t<-20 && t>=-60) k=11; else if (t<-60 && t>=-120) k=9; else if (t<-120 && t>=-165) k=8; else k=6;
   a->ok=1; a->rb=1; a->tn=a->tf=(uint8_t)((cw?0xC0:0x60)+k); a->dir=RB_DIR[k];
   if (appnavi) a->tn = cw ? 0x21 : 0x20;     /* AppNavi's near roundabout codes (21 clockwise / 20 anticlockwise) */
-  snprintf(a->name,sizeof a->name,"roundabout (%s) %d deg -> %s",cw?"clockwise":"anti-clockwise",n->angle,RB_NAME[k]);
+  snprintf(a->name,sizeof a->name,"roundabout (%s) %d deg -> %s%s",cw?"clockwise":"anti-clockwise",ang,RB_NAME[k],
+           guessed?", exit number assumed 4-arm":"");
+  if (guessed){ static int lg_exit=-1, lg_ang=-1, lg_mv=-1;      /* log once per change, not every follow cycle */
+    if (n->exit_no!=lg_exit || ang!=lg_ang || n->mv!=lg_mv){
+      lg_exit=n->exit_no; lg_ang=ang; lg_mv=n->mv;
+      logf_("nav-follow: roundabout icon from the exit NUMBER %d (phone gave no exit angle%s): %d deg, 4-arm roundabout assumed (AA_TBT_RB_EXIT=1)",
+            n->exit_no, n->angle==360?" (it sent the 360 sentinel)":"", ang); } }
   return 1; }
 /* the phone's displayed distance (what Maps shows) -> cluster whole/unit/tenth; 0 = not usable. imp = 1: the cluster shows
    imperial (3D-High unit nibbles 2 miles + tenth, 4 yards; feet have no known code -> yards); 0 = metric only */
@@ -1919,7 +1937,7 @@ static int nav_follow(int for_s){
                 it[k].icon = (ok2 && *f && *f!='-' && *f!='|') ? 0x6D : (i!=cnt-1 ? 0x72 : 0x71);
                 it[k].d=d; it[k].stop=i; k++; prev=m; } } }
           else if (n.src==2 && n.d2_m>=0){                                   /* CarPlay: its 2nd / 3rd maneuver */
-            aanav_t x=n; arrow_t a2, a3; x.mv=n.mv2; x.angle=n.angle2;
+            aanav_t x=n; arrow_t a2, a3; x.mv=n.mv2; x.angle=n.angle2; x.exit_no=-1;
             if (aa_arrow(&x,rb_on,appnavi,&a2)){ it[0].d=n.d2_m; it[0].icon=a2.tf;
               if (n.d3_m>=0){ x.mv=n.mv3; x.angle=n.angle3; if (aa_arrow(&x,rb_on,appnavi,&a3)){ it[1].d=n.d3_m; it[1].icon=a3.tf; } } } }
           if (list_icon && !(l115[0]==0x08||l115[0]==0x09||l115[0]==0x02)){
