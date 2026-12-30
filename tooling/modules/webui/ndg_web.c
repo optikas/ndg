@@ -36,6 +36,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 #include <utime.h>
 
@@ -48,6 +49,22 @@ static char g_state[300] = "/tmp";
 static char g_token[96] = "";
 static char g_settings[320] = "/tmp/.ndg_settings.conf";
 static char g_ota_script[320] = "/tmp/.ndg_rt/modules/webui/ota-update.sh";
+/* "Update page mode": while this flag file holds an epoch in the future, the car DNS answers every A query with
+   10.10.0.1 and :80 answers /generate_204 with 204, so Android validates the AA hotspot as "has internet" and the
+   phone browser routes http://10.10.0.1 over the hotspot instead of the cellular default network. OFF = DNS REFUSED /
+   503, the phone stays on cellular (normal driving). Expiry is enforced here, so a forgotten mode turns itself off. */
+static char g_flagfile[256] = "/tmp/.ndg_web_validate";
+static int g_dns_port = 53;
+static int validate_mode_on(void) {
+    FILE *f = fopen(g_flagfile, "r");
+    if (!f) return 0;
+    long exp = 0;
+    int got = fscanf(f, "%ld", &exp);
+    fclose(f);
+    if (got != 1 || exp <= 0) return 0;
+    if (time(NULL) > exp) { unlink(g_flagfile); return 0; }
+    return 1;
+}
 
 /* ------------------------------------------------------------------ buffers / helpers */
 
@@ -338,6 +355,7 @@ static const char *const TAP_WHITELIST[] = {
     "android-auto.wireless-restart",
     "core.settings-apply",
     "webui.ota-update",
+    "webui.dev-ap",
     NULL
 };
 
@@ -662,6 +680,7 @@ static void handle_api_all(int fd) {
         jb_addc(&b, '}');
     } else jb_add(&b, "null");
 
+    jb_add(&b, ",\"validate\":"); jb_addc(&b, validate_mode_on() ? '1' : '0');
     jb_add(&b, ",\"taps\":[");
     for (int i = 0; TAP_WHITELIST[i]; i++) {
         if (i) jb_addc(&b, ',');
@@ -869,6 +888,43 @@ static void handle_index(int cfd) {
     free(out);
 }
 
+/* ------------------------------------------------------------------ captive-portal DNS (update mode only) */
+/* Answers A queries with 10.10.0.1 (and AAAA/others with NOERROR, no answers) while update mode is ON;
+   REFUSED otherwise. Runs on 10.10.0.1:53 (UDP); udhcpd already hands 10.10.0.1 out as the phone's DNS. */
+static void handle_dns(int fd) {
+    unsigned char in[512], out[512];
+    for (;;) {
+        struct sockaddr_in from; socklen_t fl = sizeof(from);
+        ssize_t n = recvfrom(fd, in, sizeof(in), 0, (struct sockaddr *)&from, &fl);
+        if (n < 12) break;
+        if ((in[2] & 0x80) == 0) {                     /* QR must be 0 (a query) */
+            if (n < 12) continue;
+            size_t p = 12;
+            int ok = 1;
+            while (p < (size_t)n && in[p] != 0) {
+                unsigned l = in[p];
+                if (l > 63 || p + 1 + l > (size_t)n) { ok = 0; break; }
+                p += 1 + l;
+            }
+            if (!ok || p + 5 > (size_t)n) continue;
+            p += 1;                                    /* root label */
+            unsigned qtype = (unsigned)((in[p] << 8) | in[p + 1]);
+            p += 4;                                    /* QTYPE + QCLASS */
+            memset(out, 0, sizeof(out));
+            memcpy(out, in, p);
+            out[2] = (unsigned char)((in[2] & 0x79) | 0x84); /* QR=1, AA=1, RD copied */
+            out[3] = validate_mode_on() ? 0x80 : 0x85;       /* RA=1; RCODE 0 or 5 (REFUSED) */
+            out[6] = out[7] = out[8] = out[9] = out[10] = out[11] = 0;
+            size_t olen = p;
+            if (validate_mode_on() && (qtype == 1 || qtype == 255)) {
+                unsigned char ans[16] = { 0xc0, 0x0c, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x1e, 0x00, 0x04, 10, 10, 0, 1 };
+                if (olen + sizeof(ans) <= sizeof(out)) { memcpy(out + olen, ans, sizeof(ans)); olen += sizeof(ans); out[6] = 0; out[7] = 1; }
+            }
+            sendto(fd, out, olen, 0, (struct sockaddr *)&from, fl);
+        }
+    }
+}
+
 static void handle_client(int cfd) {
     struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
     setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -918,6 +974,21 @@ static void handle_client(int cfd) {
         return;
     }
 
+    /* Android connectivity validation on the hotspot (reachable only from wlan0, like any other path here). */
+    if (!is_post && (strcmp(target, "/generate_204") == 0 || strcmp(target, "/gen_204") == 0)) {
+        if (validate_mode_on()) {
+            const char *h = "HTTP/1.1 204 No Content\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n";
+            write_all(cfd, h, strlen(h));
+        } else send_resp(cfd, "503 Service Unavailable", "text/plain", "no", 2);
+        return;
+    }
+    if (!is_post && (strcmp(target, "/hotspot-detect.html") == 0 || strcmp(target, "/canonical.html") == 0)) {
+        if (validate_mode_on())
+            send_resp(cfd, "200 OK", "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>", 68);
+        else send_resp(cfd, "503 Service Unavailable", "text/plain", "no", 2);
+        return;
+    }
+
     if (!is_post && (strcmp(target, "/") == 0 || strcmp(target, "/index.html") == 0)) {
         handle_index(cfd);
     } else if (!is_post && strcmp(target, "/api/all") == 0) {
@@ -930,6 +1001,13 @@ static void handle_client(int cfd) {
         } else {
             send_json(cfd, "400 Bad Request", "{\"ok\":0,\"err\":\"invalid or disallowed tap\"}");
         }
+    } else if (is_post && strcmp(target, "/api/validate") == 0) {
+        char on[8] = "";
+        if (q && query_param(q, "on", on, sizeof(on))) {
+            if (strcmp(on, "0") == 0) unlink(g_flagfile);
+            else { FILE *f = fopen(g_flagfile, "w"); if (f) { fprintf(f, "%ld\n", (long)time(NULL) + 900); fclose(f); } }
+            send_json(cfd, "200 OK", "{\"ok\":1}");
+        } else send_json(cfd, "400 Bad Request", "{\"ok\":0,\"err\":\"need on=0|1\"}");
     } else if (is_post && strcmp(target, "/api/set") == 0) {
         char k[64] = "", v[32] = "";
         if (q && query_param(q, "k", k, sizeof(k)) && query_param(q, "v", v, sizeof(v)) &&
@@ -1006,7 +1084,7 @@ int main(int argc, char **argv) {
     char settings_path[320] = "/tmp/.ndg_settings.conf";
     char ota_path[320] = "/tmp/.ndg_rt/modules/webui/ota-update.sh";
     char state_dir[300] = "/tmp";
-    int token_set = 0, settings_set = 0, ota_set = 0, state_set = 0, port = 8080, port_set = 0;
+    int token_set = 0, settings_set = 0, ota_set = 0, state_set = 0, port = 8080, port_set = 0, alt_port = 0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--bind") == 0 && i + 1 < argc) bind_ip = argv[++i];
@@ -1015,9 +1093,13 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--ota-script") == 0 && i + 1 < argc) { snprintf(ota_path, sizeof(ota_path), "%s", argv[++i]); ota_set = 1; }
         else if (strcmp(argv[i], "--state-dir") == 0 && i + 1 < argc) { snprintf(state_dir, sizeof(state_dir), "%s", argv[++i]); state_set = 1; }
         else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) { port = atoi(argv[++i]); port_set = 1; }
+        else if (strcmp(argv[i], "--also-port") == 0 && i + 1 < argc) { alt_port = atoi(argv[++i]); }
+        else if (strcmp(argv[i], "--flag-file") == 0 && i + 1 < argc) { snprintf(g_flagfile, sizeof(g_flagfile), "%s", argv[++i]); }
+        else if (strcmp(argv[i], "--dns-port") == 0 && i + 1 < argc) { g_dns_port = atoi(argv[++i]); }
         else if (argv[i][0] != '-' && !port_set) { port = atoi(argv[i]); port_set = 1; }
+        else if (strcmp(argv[i], "--alt-port") == 0 && i + 1 < argc) { alt_port = atoi(argv[++i]); }
         else if (strcmp(argv[i], "--help") == 0) {
-            printf("usage: ndg_web [PORT] [--bind IP] [--token-file PATH] [--ota-script PATH] [--settings PATH] [--state-dir DIR] | --self-test\n");
+            printf("usage: ndg_web [PORT] [--bind IP] [--also-port PORT2] [--token-file PATH] [--ota-script PATH] [--settings PATH] [--state-dir DIR] | --self-test\n");
             return 0;
         } else {
             fprintf(stderr, "ndg_web: unknown argument %s\n", argv[i]);
@@ -1088,24 +1170,68 @@ int main(int argc, char **argv) {
     }
     fprintf(stderr, "ndg_web: listening on %s:%d\n", bind_ip, port);
 
+    /* --also-port: listen on a second port with the same handler (e.g. 80: the car kernel has no iptables nat table, so a
+       :80 -> :8080 REDIRECT is impossible; binding :80 directly lets "http://10.10.0.1" work without typing the port). */
+    int lfd2 = -1;
+    if (alt_port > 0 && alt_port != port && alt_port <= 65535) {
+        lfd2 = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (lfd2 >= 0) {
+            setsockopt(lfd2, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+            struct sockaddr_in sin2 = sin;
+            sin2.sin_port = htons((uint16_t)alt_port);
+            if (bind(lfd2, (struct sockaddr *)&sin2, sizeof(sin2)) < 0) {
+                fprintf(stderr, "ndg_web: bind %s:%d failed: %s (continuing on :%d)\n", bind_ip, alt_port, strerror(errno), port);
+                close(lfd2); lfd2 = -1;
+            } else if (listen(lfd2, 16) < 0) {
+                close(lfd2); lfd2 = -1;
+            } else {
+                fprintf(stderr, "ndg_web: also listening on %s:%d\n", bind_ip, alt_port);
+            }
+        }
+    }
+
+    /* DNS responder (UDP, update mode only): the phone's DHCP DNS is 10.10.0.1 already (udhcpd opt dns). */
+    int dfd = -1;
+    if (g_dns_port > 0) {
+        dfd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (dfd >= 0) {
+            struct sockaddr_in sd = sin;
+            sd.sin_port = htons((uint16_t)g_dns_port);
+            if (bind(dfd, (struct sockaddr *)&sd, sizeof(sd)) < 0) {
+                fprintf(stderr, "ndg_web: dns bind %s:%d failed: %s (update mode without DNS)\n", bind_ip, g_dns_port, strerror(errno));
+                close(dfd); dfd = -1;
+            } else fprintf(stderr, "ndg_web: dns listening on %s:%d (udp, update mode answers 10.10.0.1)\n", bind_ip, g_dns_port);
+        }
+    }
+
     while (!g_stop) {
-        struct pollfd pfd;
-        pfd.fd = lfd; pfd.events = POLLIN; pfd.revents = 0;
-        int pr = poll(&pfd, 1, 500);
+        struct pollfd pfd[3];
+        int nfd = 0;
+        pfd[nfd].fd = lfd; pfd[nfd].events = POLLIN; pfd[nfd].revents = 0; nfd++;
+        if (lfd2 >= 0) { pfd[nfd].fd = lfd2; pfd[nfd].events = POLLIN; pfd[nfd].revents = 0; nfd++; }
+        if (dfd >= 0) { pfd[nfd].fd = dfd; pfd[nfd].events = POLLIN; pfd[nfd].revents = 0; nfd++; }
+        int pr = poll(pfd, nfd, 500);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
         }
         if (pr == 0) continue;
-        int cfd = accept(lfd, NULL, NULL);
+        for (int k = 0; k < nfd; k++) {
+            if (!(pfd[k].revents & POLLIN)) continue;
+            if (pfd[k].fd == dfd) { handle_dns(dfd); continue; }
+            int al = pfd[k].fd;
+            int cfd = accept(al, NULL, NULL);
         if (cfd < 0) {
             if (errno == EINTR) continue;
             continue;
         }
-        fcntl(cfd, F_SETFD, FD_CLOEXEC);
-        handle_client(cfd);
-        close(cfd);
+            fcntl(cfd, F_SETFD, FD_CLOEXEC);
+            handle_client(cfd);
+            close(cfd);
+        }
     }
     close(lfd);
+    if (lfd2 >= 0) close(lfd2);
+    if (dfd >= 0) close(dfd);
     return 0;
 }
